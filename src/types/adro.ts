@@ -150,13 +150,71 @@ export interface OfferRecord {
   status: "Sent to Seller" | "Under Review";
 }
 
+export type GarageDocType = "rc" | "insurance" | "dl" | "puc";
+
+export interface GarageDocument {
+  id: string;
+  type: GarageDocType;
+  label: string;
+  fileName: string;
+  fileType: string;
+  previewUrl: string;
+  uploadedAt: string;
+}
+
+export interface RcReport {
+  regNo: string;
+  category: VehicleCategory;
+  brand: string;
+  model: string;
+  fullModelName: string;
+  year: number;
+  ownerNameMasked: string;
+  ownershipSerial: string;
+  rtoOffice: string;
+  fuel: string;
+  vehicleClass: string;
+  color: string;
+  engineNoMasked: string;
+  chassisNoMasked: string;
+  cubicCapacity: string;
+  emissionNorm: string;
+  registrationDate: string;
+  fitnessValidUpto: string;
+  financerStatus: string;
+  blacklistStatus: string;
+  insuranceIssuer: string;
+  insuranceType: string;
+  insuranceStatus: "Active" | "Expiring Soon" | "Expired";
+  insuranceExpiry: string;
+  policyNumber: string;
+  puccNumber: string;
+  puccStatus: "Active" | "Document not found";
+  puccValidTill: string;
+}
+
 export interface GarageVehicle {
   id: string;
   category: VehicleCategory;
   regNo: string;
+  brand: string;
   model: string;
   year: number;
   fuel: string;
-  insuranceDue: string;
-  pucDue: string;
+  ownershipVerified: boolean;
+  rcReport: RcReport;
+  documents: GarageDocument[];
+}
+
+export interface ChallanRecord {
+  id: string;
+  regNo: string;
+  challanNo: string;
+  offence: string;
+  dateTime: string;
+  location: string;
+  fine: number;
+  status: "pending" | "paid";
+  paidAt?: string;
+  bbpsRef?: string;
 }

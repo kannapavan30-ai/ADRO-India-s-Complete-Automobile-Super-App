@@ -1,15 +1,23 @@
 import React, { useEffect, useState } from "react";
 import {
   AppTab,
+  ChallanRecord,
+  GarageDocument,
   GarageVehicle,
   LanguageCode,
   NewVehicle,
   OfferRecord,
+  RcReport,
   UsedVehicle,
   UtilityServiceId,
   VehicleCategory,
 } from "./types/adro";
 import { INITIAL_USED_VEHICLES } from "./data/mockCatalog";
+import {
+  INITIAL_CHALLANS,
+  createGarageVehicleFromReg,
+  normalizeRegNo,
+} from "./data/vahanMock";
 import { Header } from "./components/Header";
 import { SlideDrawer } from "./components/SlideDrawer";
 import { BottomNav } from "./components/BottomNav";
@@ -24,11 +32,11 @@ import {
   UsedVehicleDetailModal,
 } from "./components/VehicleDetailModal";
 import { SellVehicleModal } from "./components/SellVehicleModal";
+import { MyGarageModal } from "./components/MyGarageModal";
 import {
   CompareModal,
   EmiCalculatorModal,
   FeedbackModal,
-  GarageAuthModal,
   MakeOfferModal,
   OffersModal,
   PartnerAdminModal,
@@ -52,6 +60,11 @@ export default function App() {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [cityModalOpen, setCityModalOpen] = useState(false);
   const [activeService, setActiveService] = useState<UtilityServiceId | null>(null);
+  const [serviceInitialReg, setServiceInitialReg] = useState<string | undefined>(undefined);
+  const [serviceInsCategory, setServiceInsCategory] = useState<VehicleCategory | undefined>(
+    undefined
+  );
+
   const [sellModalOpen, setSellModalOpen] = useState(false);
   const [sellPrefill, setSellPrefill] = useState<{
     category: VehicleCategory;
@@ -113,21 +126,40 @@ export default function App() {
   });
 
   const [offers, setOffers] = useState<OfferRecord[]>([]);
-  const [myPostedAds, setMyPostedAds] = useState<UsedVehicle[]>([]);
   const [userLoggedIn, setUserLoggedIn] = useState(false);
   const [userName, setUserName] = useState("Prashanth Reddy");
-  const [garageVehicles, setGarageVehicles] = useState<GarageVehicle[]>([
-    {
-      id: "gv-default-1",
-      category: "car",
-      regNo: "TS15EX4499",
-      model: "Tata Nexon XZ+",
-      year: 2022,
-      fuel: "Petrol",
-      insuranceDue: "Dec 2026",
-      pucDue: "Jun 2027",
-    },
+
+  // My Garage 5-Tab Wallet State (Pre-populated with TS13EH4248 & TS15EX4499)
+  const [garageVehicles, setGarageVehicles] = useState<GarageVehicle[]>(() => {
+    try {
+      const saved = localStorage.getItem("adro_garage_vehicles_v2");
+      if (saved) {
+        const parsed = JSON.parse(saved) as GarageVehicle[];
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      }
+    } catch {
+      // ignore
+    }
+    return [
+      createGarageVehicleFromReg("TS13EH4248"),
+      createGarageVehicleFromReg("TS15EX4499"),
+    ];
+  });
+  const [activeGarageVehicleId, setActiveGarageVehicleId] = useState<string | null>(
+    garageVehicles[0]?.id || null
+  );
+
+  // Recent RC Searches for "Add from recent searches"
+  const [recentRcSearches, setRecentRcSearches] = useState<
+    { regNo: string; title: string; category: VehicleCategory }[]
+  >([
+    { regNo: "TS07JC3304", title: "Mahindra XUV500", category: "car" },
+    { regNo: "UP14BU5989", title: "Mahindra XUV500", category: "car" },
+    { regNo: "TS13EH4248", title: "Honda Activa 3G", category: "bike" },
   ]);
+
+  // Shared E-Challan Records (synced across My Garage Alerts & Pay E-Challan Desk)
+  const [challans, setChallans] = useState<ChallanRecord[]>(INITIAL_CHALLANS);
 
   useEffect(() => {
     try {
@@ -136,6 +168,14 @@ export default function App() {
       // ignore
     }
   }, [wishlistIds]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem("adro_garage_vehicles_v2", JSON.stringify(garageVehicles));
+    } catch {
+      // ignore
+    }
+  }, [garageVehicles]);
 
   const toggleWishlist = (id: string) => {
     setWishlistIds((prev) =>
@@ -153,27 +193,37 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
+  const handleOpenService = (
+    service: UtilityServiceId,
+    regNo?: string,
+    insCat?: VehicleCategory
+  ) => {
+    setServiceInitialReg(regNo);
+    setServiceInsCategory(insCat);
+    setActiveService(service);
+  };
+
   const handleSearchSubmit = (q: string) => {
     const clean = q.trim().toLowerCase();
     if (!clean) return;
     if (clean.includes("fastag")) {
-      setActiveService("fastag");
+      handleOpenService("fastag");
       return;
     }
     if (clean.includes("challan") || clean.includes("fine")) {
-      setActiveService("challan");
+      handleOpenService("challan");
       return;
     }
     if (clean.includes("rc") || clean.includes("vahan") || /^[a-z]{2}\d{2}/.test(clean)) {
-      setActiveService("rc_check");
+      handleOpenService("rc_check", q.trim().toUpperCase());
       return;
     }
     if (clean.includes("insur")) {
-      setActiveService("insurance");
+      handleOpenService("insurance");
       return;
     }
     if (clean.includes("fuel") || clean.includes("petrol") || clean.includes("ev")) {
-      setActiveService("fuel_ev");
+      handleOpenService("fuel_ev");
       return;
     }
     if (
@@ -253,7 +303,6 @@ export default function App() {
       }
       return updated;
     });
-    setMyPostedAds((prev) => [newListing, ...prev]);
     setUsedCategory(newListing.category);
     setActiveTab("used");
   };
@@ -271,6 +320,150 @@ export default function App() {
         };
       })
     );
+  };
+
+  // Garage Wallet Handlers
+  const handleAddVehicleToGarage = (rawReg: string) => {
+    const clean = normalizeRegNo(rawReg);
+    if (!clean) return;
+    const existing = garageVehicles.find((g) => normalizeRegNo(g.regNo) === clean);
+    if (existing) {
+      setActiveGarageVehicleId(existing.id);
+      return;
+    }
+    const created = createGarageVehicleFromReg(clean);
+    setGarageVehicles((prev) => [created, ...prev]);
+    setActiveGarageVehicleId(created.id);
+  };
+
+  const handleRemoveGarageVehicle = (id: string) => {
+    setGarageVehicles((prev) => {
+      const next = prev.filter((v) => v.id !== id);
+      if (activeGarageVehicleId === id) {
+        setActiveGarageVehicleId(next[0]?.id || null);
+      }
+      return next;
+    });
+  };
+
+  const handleVerifyGarageOwnership = (id: string) => {
+    setGarageVehicles((prev) =>
+      prev.map((v) => (v.id === id ? { ...v, ownershipVerified: true } : v))
+    );
+  };
+
+  const handleUpdateGaragePolicy = (
+    id: string,
+    patch: {
+      insuranceIssuer: string;
+      insuranceType: string;
+      insuranceExpiry: string;
+      policyNumber: string;
+    }
+  ) => {
+    setGarageVehicles((prev) =>
+      prev.map((v) =>
+        v.id === id
+          ? {
+              ...v,
+              rcReport: {
+                ...v.rcReport,
+                ...patch,
+                insuranceStatus: "Active",
+              },
+            }
+          : v
+      )
+    );
+  };
+
+  const handleUpdateGaragePucc = (
+    id: string,
+    patch: { puccNumber: string; puccValidTill: string }
+  ) => {
+    setGarageVehicles((prev) =>
+      prev.map((v) =>
+        v.id === id
+          ? {
+              ...v,
+              rcReport: {
+                ...v.rcReport,
+                puccNumber: patch.puccNumber,
+                puccValidTill: patch.puccValidTill,
+                puccStatus: "Active",
+              },
+            }
+          : v
+      )
+    );
+  };
+
+  const handleAddGarageDocument = (vehicleId: string, doc: GarageDocument) => {
+    setGarageVehicles((prev) =>
+      prev.map((v) =>
+        v.id === vehicleId
+          ? {
+              ...v,
+              documents: [doc, ...v.documents.filter((d) => d.type !== doc.type)],
+              rcReport:
+                doc.type === "puc"
+                  ? {
+                      ...v.rcReport,
+                      puccStatus: "Active",
+                      puccNumber:
+                        v.rcReport.puccNumber === "-"
+                          ? "PUCC-UPLOADED"
+                          : v.rcReport.puccNumber,
+                      puccValidTill:
+                        v.rcReport.puccValidTill === "-- -- ----"
+                          ? "18 Dec 2027"
+                          : v.rcReport.puccValidTill,
+                    }
+                  : v.rcReport,
+            }
+          : v
+      )
+    );
+  };
+
+  const handleRemoveGarageDocument = (vehicleId: string, docId: string) => {
+    setGarageVehicles((prev) =>
+      prev.map((v) =>
+        v.id === vehicleId
+          ? { ...v, documents: v.documents.filter((d) => d.id !== docId) }
+          : v
+      )
+    );
+  };
+
+  const handlePayChallans = (challanIds: string[]) => {
+    const paidDate = new Date().toLocaleDateString("en-IN", {
+      day: "2-digit",
+      month: "short",
+      year: "numeric",
+    });
+    const ref = `BBPS-${Math.floor(10000000 + Math.random() * 90000000)}`;
+    setChallans((prev) =>
+      prev.map((c) =>
+        challanIds.includes(c.id)
+          ? { ...c, status: "paid", paidAt: paidDate, bbpsRef: ref }
+          : c
+      )
+    );
+  };
+
+  const handleRecordRcSearch = (report: RcReport) => {
+    setRecentRcSearches((prev) => {
+      const filtered = prev.filter((item) => item.regNo !== report.regNo);
+      return [
+        {
+          regNo: report.regNo,
+          title: `${report.brand} ${report.model}`,
+          category: report.category,
+        },
+        ...filtered,
+      ].slice(0, 6);
+    });
   };
 
   const wishlistItems = listings.filter((l) => wishlistIds.includes(l.id));
@@ -310,7 +503,7 @@ export default function App() {
             selectedCity={selectedCity}
             homeCategory={homeCategory}
             onChangeHomeCategory={setHomeCategory}
-            onSelectService={(svc) => setActiveService(svc)}
+            onSelectService={(svc) => handleOpenService(svc)}
             onNavigateTab={handleNavigateTab}
             onOpenNewVehicle={(v) => setSelectedNewVehicle(v)}
             onOpenOffers={() => setOffersOpen(true)}
@@ -376,7 +569,7 @@ export default function App() {
         {activeTab === "utilities" && (
           <UtilitiesNewsView
             language={language}
-            onSelectService={(svc) => setActiveService(svc)}
+            onSelectService={(svc) => handleOpenService(svc)}
             onOpenEmi={() => setEmiState({ open: true })}
             onOpenRsa={() => setRsaOpen(true)}
             searchQuery={searchQuery}
@@ -451,12 +644,48 @@ export default function App() {
 
       <UtilityServiceModal
         activeService={activeService}
+        onSelectService={(svc) => setActiveService(svc)}
         onClose={() => setActiveService(null)}
         selectedCity={selectedCity}
+        initialRegNo={serviceInitialReg}
+        initialInsCategory={serviceInsCategory}
+        challans={challans}
+        onPayChallans={handlePayChallans}
+        onSaveRcToGarage={(regNo) => {
+          handleAddVehicleToGarage(regNo);
+        }}
+        onRecordRcSearch={handleRecordRcSearch}
+        garageRegNos={garageVehicles.map((g) => g.regNo)}
         onListWithValuation={(prefill) => {
           setSellPrefill(prefill);
           setSellModalOpen(true);
         }}
+      />
+
+      <MyGarageModal
+        open={garageOpen}
+        onClose={() => setGarageOpen(false)}
+        garageVehicles={garageVehicles}
+        activeVehicleId={activeGarageVehicleId}
+        onSelectVehicleId={setActiveGarageVehicleId}
+        onAddVehicleByReg={handleAddVehicleToGarage}
+        onRemoveVehicle={handleRemoveGarageVehicle}
+        onVerifyOwnership={handleVerifyGarageOwnership}
+        onUpdatePolicy={handleUpdateGaragePolicy}
+        onUpdatePucc={handleUpdateGaragePucc}
+        onAddDocument={handleAddGarageDocument}
+        onRemoveDocument={handleRemoveGarageDocument}
+        recentSearches={recentRcSearches}
+        challans={challans}
+        onOpenChallanForReg={(regNo) => handleOpenService("challan", regNo)}
+        onOpenInsuranceHub={(cat, regNo) => handleOpenService("insurance", regNo, cat)}
+        userLoggedIn={userLoggedIn}
+        userName={userName}
+        onLogin={(name) => {
+          setUserName(name);
+          setUserLoggedIn(true);
+        }}
+        onLogout={() => setUserLoggedIn(false)}
       />
 
       <UsedVehicleDetailModal
@@ -522,22 +751,6 @@ export default function App() {
         wishlistItems={wishlistItems}
         onToggleWishlist={toggleWishlist}
         onSelectVehicle={(v) => setSelectedUsedVehicle(v)}
-      />
-
-      <GarageAuthModal
-        open={garageOpen}
-        onClose={() => setGarageOpen(false)}
-        userLoggedIn={userLoggedIn}
-        userName={userName}
-        onLogin={(name) => {
-          setUserName(name);
-          setUserLoggedIn(true);
-        }}
-        onLogout={() => setUserLoggedIn(false)}
-        garageVehicles={garageVehicles}
-        onAddGarageVehicle={(gv) => setGarageVehicles((prev) => [gv, ...prev])}
-        offers={offers}
-        myPostedAds={myPostedAds}
       />
 
       <PartnerAdminModal
