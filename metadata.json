@@ -1,0 +1,6 @@
+{
+  "name": "ADRO — India's Complete Automobile Super-App",
+  "description": "Search, buy, sell, compare, and manage new and used cars and bikes across India with daily vehicle services including FASTag recharge, E-Challan pay, RC check, motor insurance, AMV valuation, and live fuel & EV chargers.",
+  "requestFramePermissions": ["geolocation", "microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
