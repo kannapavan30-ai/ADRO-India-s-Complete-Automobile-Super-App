@@ -1,6 +1,11 @@
 import React, { useEffect, useState } from "react";
-import { X, CheckCircle2, CarFront, Bike } from "lucide-react";
-import { UsedVehicle, VehicleCategory } from "../types/adro";
+import { X, CheckCircle2, CarFront, Bike, Sparkles, Coins } from "lucide-react";
+import {
+  RewardCoupon,
+  RewardRulesConfig,
+  UsedVehicle,
+  VehicleCategory,
+} from "../types/adro";
 import {
   IMG_BIKE_CRUISER,
   IMG_BIKE_SCOOTER,
@@ -14,6 +19,7 @@ interface SellVehicleModalProps {
   open: boolean;
   onClose: () => void;
   defaultCity: string;
+  defaultCategory: VehicleCategory;
   prefill?: {
     category: VehicleCategory;
     brand: string;
@@ -23,16 +29,25 @@ interface SellVehicleModalProps {
     suggestedPrice: number;
   } | null;
   onPublishListing: (newListing: UsedVehicle) => void;
+  coinBalance: number;
+  rewardRules: RewardRulesConfig;
+  coupons: RewardCoupon[];
+  onRedeemCoins: (amount: number, title: string, subtitle: string) => boolean;
 }
 
 export const SellVehicleModal: React.FC<SellVehicleModalProps> = ({
   open,
   onClose,
   defaultCity,
+  defaultCategory,
   prefill,
   onPublishListing,
+  coinBalance,
+  rewardRules,
+  coupons,
+  onRedeemCoins,
 }) => {
-  const [category, setCategory] = useState<VehicleCategory>("car");
+  const [category, setCategory] = useState<VehicleCategory>(defaultCategory);
   const [brand, setBrand] = useState("Maruti Suzuki");
   const [model, setModel] = useState("Swift VXi");
   const [variant, setVariant] = useState("BSVI");
@@ -47,6 +62,8 @@ export const SellVehicleModal: React.FC<SellVehicleModalProps> = ({
   const [sellerType, setSellerType] = useState<"Direct Owner" | "Verified Dealer">("Direct Owner");
   const [sellerName, setSellerName] = useState("");
   const [sellerPhone, setSellerPhone] = useState("");
+  const [boostFeatured, setBoostFeatured] = useState(false);
+  const [useCoinsForBoost, setUseCoinsForBoost] = useState(true);
   const [published, setPublished] = useState(false);
 
   useEffect(() => {
@@ -57,13 +74,44 @@ export const SellVehicleModal: React.FC<SellVehicleModalProps> = ({
       setYear(prefill.year);
       setKms(prefill.kms);
       setPrice(prefill.suggestedPrice);
+    } else if (open) {
+      setCategory(defaultCategory);
+      if (defaultCategory === "bike") {
+        setBrand("Royal Enfield");
+        setModel("Classic 350");
+        setPrice(165000);
+      } else {
+        setBrand("Maruti Suzuki");
+        setModel("Swift VXi");
+        setPrice(580000);
+      }
     }
-  }, [prefill]);
+  }, [prefill, defaultCategory, open]);
 
   if (!open) return null;
 
+  const spotlightFee = category === "car" ? 499 : 249;
+  const featuredCouponActive =
+    coupons.find((c) => c.scope === "featured_ad")?.active ?? true;
+  const maxBoostDiscount = featuredCouponActive
+    ? Math.min(
+        coinBalance,
+        Math.round((spotlightFee * rewardRules.maxRedeemDiscountPercent) / 100)
+      )
+    : 0;
+  const coinsUsedForBoost = boostFeatured && useCoinsForBoost ? maxBoostDiscount : 0;
+  const finalBoostFee = boostFeatured ? spotlightFee - coinsUsedForBoost : 0;
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (boostFeatured && coinsUsedForBoost > 0) {
+      onRedeemCoins(
+        coinsUsedForBoost,
+        `Featured Spotlight Ad · ${year} ${brand} ${model}`,
+        `Saved ₹${coinsUsedForBoost} (${rewardRules.maxRedeemDiscountPercent}% cap) on 7-day Featured boost`
+      );
+    }
+
     const defaultImg =
       category === "car"
         ? fuel === "Electric" || model.toLowerCase().includes("nexon")
@@ -95,7 +143,7 @@ export const SellVehicleModal: React.FC<SellVehicleModalProps> = ({
       city,
       locality: locality || city,
       sellerType,
-      isFeatured: true,
+      isFeatured: boostFeatured,
       addedDaysAgo: 0,
       distanceKm: 1.5,
       images: [defaultImg],
@@ -110,6 +158,7 @@ export const SellVehicleModal: React.FC<SellVehicleModalProps> = ({
     setPublished(true);
     setTimeout(() => {
       setPublished(false);
+      setBoostFeatured(false);
       onClose();
     }, 1100);
   };
@@ -345,11 +394,60 @@ export const SellVehicleModal: React.FC<SellVehicleModalProps> = ({
               </div>
             </div>
 
+            {/* Optional Featured Seller Spotlight Ad Upgrade with ADRO Coins */}
+            <div className="rounded-2xl border border-amber-200 bg-amber-50/60 p-3.5 space-y-2.5">
+              <label className="flex items-start justify-between gap-3 cursor-pointer">
+                <div className="flex items-start gap-2.5">
+                  <input
+                    type="checkbox"
+                    checked={boostFeatured}
+                    onChange={(e) => setBoostFeatured(e.target.checked)}
+                    className="mt-0.5 w-4 h-4 accent-[#E84A24]"
+                  />
+                  <div>
+                    <p className="text-xs sm:text-sm font-bold text-slate-900 flex items-center gap-1.5">
+                      <Sparkles className="w-4 h-4 text-[#E84A24] shrink-0" />
+                      Upgrade to Featured Seller Spotlight Ad (Optional)
+                    </p>
+                    <p className="text-[11px] text-slate-600 mt-0.5">
+                      Pin your listing in top relevance results for 7 days · Free ad remains ₹0
+                    </p>
+                  </div>
+                </div>
+                <span className="text-xs font-extrabold text-slate-900 tabular-nums shrink-0">
+                  ₹{spotlightFee}
+                </span>
+              </label>
+
+              {boostFeatured && featuredCouponActive && (
+                <label className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-white border border-amber-200 cursor-pointer text-xs">
+                  <span className="flex items-center gap-2 font-semibold text-slate-800">
+                    <input
+                      type="checkbox"
+                      checked={useCoinsForBoost && maxBoostDiscount > 0}
+                      disabled={maxBoostDiscount <= 0}
+                      onChange={(e) => setUseCoinsForBoost(e.target.checked)}
+                      className="w-4 h-4 accent-[#E84A24]"
+                    />
+                    <Coins className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                    Redeem ADRO Coins (Up to {rewardRules.maxRedeemDiscountPercent}% off)
+                  </span>
+                  <span className="font-bold text-emerald-700 tabular-nums shrink-0">
+                    {maxBoostDiscount > 0
+                      ? `-₹${maxBoostDiscount} (${maxBoostDiscount} Coins)`
+                      : "0 Coins"}
+                  </span>
+                </label>
+              )}
+            </div>
+
             <button
               type="submit"
-              className="w-full h-12 rounded-xl bg-[#E84A24] hover:bg-[#d13e1b] text-white text-sm font-bold transition"
+              className="w-full h-12 rounded-xl bg-[#E84A24] hover:bg-[#d13e1b] text-white text-sm font-bold transition tabular-nums"
             >
-              Publish Free Listing ({formatIndianPrice(price)})
+              {boostFeatured
+                ? `Publish Featured Spotlight Ad · ₹${finalBoostFee}`
+                : `Publish Free Listing (${formatIndianPrice(price)} · ₹0 Fee)`}
             </button>
           </form>
         )}

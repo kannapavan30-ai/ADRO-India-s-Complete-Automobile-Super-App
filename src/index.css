@@ -1,32 +1,24 @@
 @import "tailwindcss";
 
-@theme {
-  --font-display: "Plus Jakarta Sans", system-ui, sans-serif;
-  --font-sans: "DM Sans", system-ui, sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, monospace;
-  --font-logo: "Kanit", "Plus Jakarta Sans", system-ui, sans-serif;
-}
-
 @layer base {
-  html {
+  :root {
+    --font-display: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+    --font-sans: "DM Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+    --font-mono: "JetBrains Mono", monospace;
+    --adro-accent: #e84a24;
+    --adro-accent-hover: #d13e1b;
+    --adro-ink: #111827;
+    --adro-muted: #5b6472;
+  }
+
+  body {
     font-family: var(--font-sans);
-    background-color: #F8FAFC;
-    color: #0F172A;
-    overflow-x: clip;
+    background-color: #f7f8fa;
+    color: #111827;
   }
 
-  h1, h2, h3, h4 {
+  h1, h2, h3, h4, .font-display {
     font-family: var(--font-display);
-    text-wrap: balance;
-  }
-
-  button,
-  a,
-  select,
-  input,
-  textarea {
-    touch-action: manipulation;
-    -webkit-tap-highlight-color: transparent;
   }
 }
 
@@ -34,57 +26,36 @@
   font-variant-numeric: tabular-nums;
 }
 
+.font-mono-num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Hide scrollbars cleanly for horizontal rails */
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }
-
 .no-scrollbar {
   -ms-overflow-style: none;
   scrollbar-width: none;
 }
 
-/* Custom sleek scrollbar */
-::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+/* Isolate modal/drawer scrolling from the underlying page */
+.fixed.inset-0 {
+  overscroll-behavior: none;
 }
 
-::-webkit-scrollbar-track {
-  background: #F8FAFC;
+.fixed.inset-0 .overflow-y-auto,
+.fixed.inset-0 .overflow-auto {
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
 }
 
-::-webkit-scrollbar-thumb {
-  background: #CBD5E1;
-  border-radius: 9999px;
-}
-
-::-webkit-scrollbar-thumb:hover {
-  background: #991B1B;
-}
-
-@media print {
-  html, body {
-    overflow: visible !important;
-    position: static !important;
-    height: auto !important;
-    background: #FFFFFF !important;
-  }
-  body * {
-    visibility: hidden;
-  }
-  #adarsh-printable-report,
-  #adarsh-printable-report * {
-    visibility: visible;
-  }
-  #adarsh-printable-report {
-    position: absolute;
-    left: 0;
-    top: 0;
-    width: 100%;
-    max-width: 100%;
-    box-shadow: none !important;
-    border: none !important;
-    background: #FFFFFF !important;
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }
-

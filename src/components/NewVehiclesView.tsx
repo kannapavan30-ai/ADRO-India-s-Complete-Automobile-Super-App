@@ -1,12 +1,11 @@
-import React, { useState } from "react";
-import { CarFront, Bike, Zap, GitCompare, Check } from "lucide-react";
+import React, { useEffect, useState } from "react";
+import { Zap, GitCompare, Check } from "lucide-react";
 import { NewVehicle, VehicleCategory } from "../types/adro";
 import { BRANDS, NEW_VEHICLES } from "../data/mockCatalog";
 import { BrandEmblem, VehicleImage } from "./BrandMark";
 
 interface NewVehiclesViewProps {
   category: VehicleCategory;
-  onChangeCategory: (cat: VehicleCategory) => void;
   selectedCity: string;
   searchQuery: string;
   initialBrandFilter?: string | null;
@@ -18,7 +17,6 @@ interface NewVehiclesViewProps {
 
 export const NewVehiclesView: React.FC<NewVehiclesViewProps> = ({
   category,
-  onChangeCategory,
   selectedCity,
   searchQuery,
   initialBrandFilter,
@@ -33,6 +31,13 @@ export const NewVehiclesView: React.FC<NewVehiclesViewProps> = ({
     initialBrandFilter || null
   );
   const [evOnly, setEvOnly] = useState(false);
+
+  useEffect(() => {
+    setSelectedBrand(initialBrandFilter || null);
+    setSelectedBodyType("all");
+    setSelectedBudget("all");
+    setEvOnly(false);
+  }, [category, initialBrandFilter]);
 
   const activeBrand = initialBrandFilter ?? selectedBrand;
 
@@ -88,7 +93,7 @@ export const NewVehiclesView: React.FC<NewVehiclesViewProps> = ({
 
   return (
     <div className="max-w-7xl mx-auto px-3 sm:px-6 py-4 sm:py-6 space-y-6 pb-24 lg:pb-12">
-      {/* Top Switcher & Heading */}
+      {/* Heading (Driven by Global Car | Bike Master Switch) */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-xl sm:text-2xl font-extrabold text-slate-900">
@@ -97,45 +102,6 @@ export const NewVehiclesView: React.FC<NewVehiclesViewProps> = ({
           <p className="text-xs sm:text-sm text-slate-500">
             Ex-showroom &amp; on-road estimates in {selectedCity}
           </p>
-        </div>
-
-        <div className="inline-flex p-1 bg-slate-200/70 rounded-xl">
-          <button
-            type="button"
-            onClick={() => {
-              onChangeCategory("car");
-              setSelectedBrand(null);
-              setSelectedBodyType("all");
-              setSelectedBudget("all");
-              onClearExternalFilters();
-            }}
-            className={`px-4 py-2 rounded-lg text-sm font-bold flex items-center gap-2 transition ${
-              category === "car"
-                ? "bg-white text-slate-900 shadow-sm"
-                : "text-slate-600 hover:text-slate-900"
-            }`}
-          >
-            <CarFront className="w-4 h-4 text-[#E84A24]" />
-            New Cars
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              onChangeCategory("bike");
-              setSelectedBrand(null);
-              setSelectedBodyType("all");
-              setSelectedBudget("all");
-              onClearExternalFilters();
-            }}
-            className={`px-4 py-2 rounded-lg text-sm font-bold flex items-center gap-2 transition ${
-              category === "bike"
-                ? "bg-white text-slate-900 shadow-sm"
-                : "text-slate-600 hover:text-slate-900"
-            }`}
-          >
-            <Bike className="w-4 h-4 text-[#E84A24]" />
-            New Bikes
-          </button>
         </div>
       </div>
 

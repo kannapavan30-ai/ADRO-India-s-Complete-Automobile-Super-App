@@ -2,7 +2,7 @@ export type VehicleCategory = "car" | "bike";
 
 export type LanguageCode = "en" | "te" | "hi";
 
-export type AppTab = "home" | "new" | "used" | "utilities";
+export type AppTab = "home" | "new" | "used" | "amv" | "utilities";
 
 export type UtilityServiceId =
   | "fastag"
@@ -44,6 +44,14 @@ export interface NewVehicle {
   engineOrBattery: string;
   power: string;
   safetyRating: string;
+  // Car-specific comparison specs
+  transmission?: string;
+  bootSpace?: string;
+  groundClearance?: string;
+  // Bike-specific comparison specs
+  torque?: string;
+  kerbWeight?: string;
+  seatHeight?: string;
   launchTag: string;
   isElectric?: boolean;
   isUpcoming?: boolean;
@@ -106,14 +114,32 @@ export interface NewsArticle {
   id: string;
   category: VehicleCategory;
   type: "News" | "Video Review";
+  highlightType?: "news" | "launch" | "featured_vehicle";
   title: string;
   summary: string;
   author: string;
+  source_name: string;
+  published_at: string;
   date: string;
   readTime: string;
   duration?: string;
   image: string;
   tag: string;
+  is_pinned: boolean;
+  vehicleId?: string;
+}
+
+export interface SparePartItem {
+  id: string;
+  category: VehicleCategory;
+  name: string;
+  brand: string;
+  partNo: string;
+  fitment: string;
+  price: number;
+  mrp: number;
+  inStock: boolean;
+  deliveryEta: string;
 }
 
 export interface FilterState {
@@ -218,3 +244,83 @@ export interface ChallanRecord {
   paidAt?: string;
   bbpsRef?: string;
 }
+
+export interface CoinTransaction {
+  id: string;
+  type: "earn" | "redeem";
+  amount: number;
+  title: string;
+  subtitle: string;
+  date: string;
+}
+
+export interface RewardCoupon {
+  id: string;
+  code: string;
+  title: string;
+  description: string;
+  scope: "spare_parts" | "rc_pdi" | "featured_ad" | "insurance_voucher";
+  maxDiscountPct?: number;
+  voucherValueInr?: number;
+  coinCost?: number;
+  active: boolean;
+  claimed?: boolean;
+  expiry: string;
+}
+
+export interface RewardRulesConfig {
+  utilityEarnPercent: number; // default 10
+  utilityEarnCap: number; // default 250
+  maxRedeemDiscountPercent: number; // default 15
+  insuranceVoucherCoinCost: number; // default 100
+  insuranceVoucherValueInr: number; // default 500
+}
+
+export type AmvTabId = "used" | "new" | "exchange" | "future" | "residual";
+
+export interface AmvRecentSearch {
+  id: string;
+  tab: AmvTabId;
+  category: VehicleCategory;
+  vehicleType: string;
+  make: string;
+  model: string;
+  year: number;
+  trim: string;
+  kms: number;
+  purposeLabel: string;
+  intent?: "sell" | "buy";
+  party?: "dealer" | "individual";
+  city: string;
+  fairPrice: number;
+  goodPrice: number;
+  excellentPrice: number;
+  timestampLabel: string;
+  createdAt: number;
+  exchangeTarget?: {
+    isNew: boolean;
+    make: string;
+    model: string;
+    year: number;
+    trim: string;
+    kms: number;
+  };
+  resaleYears?: number;
+  expectedKmsPerYear?: number;
+  leaseMonths?: number;
+  monthlyMileageLimit?: number;
+}
+
+export interface VirtualDlProfile {
+  dlNumber: string;
+  holderName: string;
+  bloodGroup: string;
+  dob: string;
+  issueDate: string;
+  validTill: string;
+  rtoAuthority: string;
+  covClasses: string;
+  status: "Valid / Active";
+}
+
+

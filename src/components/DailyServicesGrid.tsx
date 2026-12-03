@@ -22,17 +22,24 @@ import {
   ExternalLink,
   Shield,
   BadgeCheck,
+  Coins,
+  Sparkles,
+  Gift,
+  FileCheck2,
+  Lock,
 } from "lucide-react";
 import {
   ChallanRecord,
   CityInfo,
   LanguageCode,
   RcReport,
+  RewardCoupon,
+  RewardRulesConfig,
   UtilityServiceId,
   VehicleCategory,
 } from "../types/adro";
 import { TRANSLATIONS } from "../data/i18n";
-import { CITIES, formatIndianPrice } from "../data/mockCatalog";
+import { AMV_BRAND_MODELS, CITIES, formatIndianPrice } from "../data/mockCatalog";
 import {
   formatPlateDisplay,
   lookupRcReport,
@@ -41,11 +48,13 @@ import {
 
 interface DailyServicesGridProps {
   language: LanguageCode;
+  vehicleCategory?: VehicleCategory;
   onSelectService: (service: UtilityServiceId) => void;
 }
 
 export const DailyServicesGrid: React.FC<DailyServicesGridProps> = ({
   language,
+  vehicleCategory,
   onSelectService,
 }) => {
   const t = TRANSLATIONS[language];
@@ -85,7 +94,12 @@ export const DailyServicesGrid: React.FC<DailyServicesGridProps> = ({
     {
       id: "insurance",
       title: "Motor Insurance",
-      subtitle: "Bike & Car renewal",
+      subtitle:
+        vehicleCategory === "bike"
+          ? "Two-wheeler renewal"
+          : vehicleCategory === "car"
+          ? "Car & SUV renewal"
+          : "Bike & Car renewal",
       icon: <ShieldCheck className="w-5 h-5" />,
       accentBg: "bg-emerald-50",
       accentText: "text-emerald-600",
@@ -93,7 +107,12 @@ export const DailyServicesGrid: React.FC<DailyServicesGridProps> = ({
     {
       id: "amv",
       title: "AMV Valuation",
-      subtitle: "Adarsh Market Value",
+      subtitle:
+        vehicleCategory === "bike"
+          ? "Bike Resale Value"
+          : vehicleCategory === "car"
+          ? "Car Resale Value"
+          : "Adarsh Market Value",
       icon: <TrendingUp className="w-5 h-5" />,
       accentBg: "bg-amber-50",
       accentText: "text-amber-600",
@@ -154,6 +173,7 @@ interface UtilityServiceModalProps {
   onSelectService: (service: UtilityServiceId) => void;
   onClose: () => void;
   selectedCity: string;
+  vehicleCategory: VehicleCategory;
   initialRegNo?: string;
   initialInsCategory?: VehicleCategory;
   challans: ChallanRecord[];
@@ -169,6 +189,21 @@ interface UtilityServiceModalProps {
     kms: number;
     suggestedPrice: number;
   }) => void;
+  rewardRules: RewardRulesConfig;
+  coinBalance: number;
+  coupons: RewardCoupon[];
+  onEarnCoins: (amount: number, title: string, subtitle: string) => void;
+  onRedeemCoins: (amount: number, title: string, subtitle: string) => boolean;
+  onClaimInsuranceVoucher: (coinCost: number, regNo: string, policyRef: string) => void;
+  onOpenRewards: () => void;
+  onSwitchVehicleCategory?: (cat: VehicleCategory) => void;
+  onOpenAmvWithPrefill?: (prefill: {
+    category: VehicleCategory;
+    brand: string;
+    model: string;
+    year: number;
+    kms: number;
+  }) => void;
 }
 
 export const UtilityServiceModal: React.FC<UtilityServiceModalProps> = ({
@@ -176,6 +211,7 @@ export const UtilityServiceModal: React.FC<UtilityServiceModalProps> = ({
   onSelectService,
   onClose,
   selectedCity,
+  vehicleCategory,
   initialRegNo,
   initialInsCategory,
   challans,
@@ -184,47 +220,67 @@ export const UtilityServiceModal: React.FC<UtilityServiceModalProps> = ({
   onRecordRcSearch,
   garageRegNos,
   onListWithValuation,
+  rewardRules,
+  coinBalance,
+  coupons,
+  onEarnCoins,
+  onRedeemCoins,
+  onClaimInsuranceVoucher,
+  onOpenRewards,
+  onSwitchVehicleCategory,
+  onOpenAmvWithPrefill,
 }) => {
+  const defaultPlate = vehicleCategory === "bike" ? "TS08HC9901" : "TS15EX4499";
+  const defaultRcPlate = vehicleCategory === "bike" ? "TS13EH4248" : "TS15EX4499";
+
   // FASTag state
   const [fastagBank, setFastagBank] = useState("ICICI FASTag");
   const [fastagReg, setFastagReg] = useState("TS15EX4499");
   const [fastagAmount, setFastagAmount] = useState(500);
   const [fastagDone, setFastagDone] = useState(false);
+  const [fastagCoinsEarned, setFastagCoinsEarned] = useState(0);
 
   // E-Challan Desk state
-  const [challanReg, setChallanReg] = useState(initialRegNo || "TS13EH4248");
+  const [challanReg, setChallanReg] = useState(initialRegNo || defaultPlate);
   const [editingChallanReg, setEditingChallanReg] = useState(false);
-  const [challanDraftReg, setChallanDraftReg] = useState(initialRegNo || "TS13EH4248");
+  const [challanDraftReg, setChallanDraftReg] = useState(initialRegNo || defaultPlate);
   const [challanTab, setChallanTab] = useState<"pending" | "paid">("pending");
   const [selectedChallanIds, setSelectedChallanIds] = useState<string[]>([]);
   const [bbpsReceiptRef, setBbpsReceiptRef] = useState<string | null>(null);
+  const [challanCoinsEarned, setChallanCoinsEarned] = useState(0);
 
   // RC & Owner Check (API Sathi ready) state
-  const [rcInput, setRcInput] = useState(initialRegNo || "TS13EH4248");
+  const [rcInput, setRcInput] = useState(initialRegNo || defaultRcPlate);
   const [rcReport, setRcReport] = useState<RcReport | null>(null);
   const [rcSavedToast, setRcSavedToast] = useState(false);
+  const [rcUseCoins, setRcUseCoins] = useState(true);
+  const [rcUnlockedPlates, setRcUnlockedPlates] = useState<string[]>([]);
 
-  // Motor Insurance POSP Hub state
-  const [insCategory, setInsCategory] = useState<VehicleCategory>(
-    initialInsCategory || "car"
-  );
-  const [insReg, setInsReg] = useState(initialRegNo || "TS15EX4499");
+  // Motor Insurance POSP Hub state (strictly locked to global vehicleCategory)
+  const insCategory: VehicleCategory = vehicleCategory;
+  const [insReg, setInsReg] = useState(initialRegNo || defaultPlate);
   const [insPlanType, setInsPlanType] = useState<
     "Comprehensive" | "Third-Party" | "Own Damage" | "Zero Depreciation"
   >("Comprehensive");
   const [insSelectedInsurer, setInsSelectedInsurer] = useState<string>("acko");
   const [insCheckoutRef, setInsCheckoutRef] = useState<string | null>(null);
+  const [claimInsVoucher, setClaimInsVoucher] = useState(false);
+  const [insVoucherClaimedRef, setInsVoucherClaimedRef] = useState<string | null>(null);
   const [openFaqIdx, setOpenFaqIdx] = useState<number | null>(0);
 
-  // AMV Valuation state
-  const [amvCategory, setAmvCategory] = useState<VehicleCategory>("car");
-  const [amvBrand, setAmvBrand] = useState("Tata");
-  const [amvModel, setAmvModel] = useState("Nexon XZ Plus");
+  // AMV Valuation state (strictly locked to global vehicleCategory)
+  const amvBrandMap = AMV_BRAND_MODELS[vehicleCategory];
+  const amvBrands = Object.keys(amvBrandMap);
+  const [amvBrand, setAmvBrand] = useState<string>(amvBrands[0]);
+  const [amvModel, setAmvModel] = useState<string>(amvBrandMap[amvBrands[0]].models[0]);
   const [amvYear, setAmvYear] = useState(2022);
-  const [amvKms, setAmvKms] = useState(32000);
+  const [amvKms, setAmvKms] = useState(vehicleCategory === "bike" ? 14000 : 32000);
   const [amvCalculated, setAmvCalculated] = useState(false);
 
   useEffect(() => {
+    const nextDefault = vehicleCategory === "bike" ? "TS08HC9901" : "TS15EX4499";
+    const nextRcDefault = vehicleCategory === "bike" ? "TS13EH4248" : "TS15EX4499";
+
     if (initialRegNo) {
       const clean = normalizeRegNo(initialRegNo);
       setChallanReg(clean);
@@ -232,27 +288,45 @@ export const UtilityServiceModal: React.FC<UtilityServiceModalProps> = ({
       setRcInput(clean);
       setInsReg(clean);
       setBbpsReceiptRef(null);
+      setChallanCoinsEarned(0);
       if (activeService === "rc_check") {
         setRcReport(lookupRcReport(clean));
         setRcSavedToast(false);
       }
-    } else if (activeService === "rc_check" && !rcReport) {
-      setRcReport(lookupRcReport("TS13EH4248"));
+    } else {
+      setChallanReg(nextDefault);
+      setChallanDraftReg(nextDefault);
+      setRcInput(nextRcDefault);
+      setInsReg(nextDefault);
+      setBbpsReceiptRef(null);
+      setChallanCoinsEarned(0);
+      setSelectedChallanIds([]);
+      if (activeService === "rc_check") {
+        setRcReport(lookupRcReport(nextRcDefault));
+        setRcSavedToast(false);
+      }
     }
-  }, [initialRegNo, activeService]);
+  }, [initialRegNo, activeService, vehicleCategory]);
 
   useEffect(() => {
-    if (initialInsCategory) {
-      setInsCategory(initialInsCategory);
-    }
-  }, [initialInsCategory]);
+    const nextBrands = Object.keys(AMV_BRAND_MODELS[vehicleCategory]);
+    const firstBrand = nextBrands[0];
+    setInsCheckoutRef(null);
+    setInsVoucherClaimedRef(null);
+    setClaimInsVoucher(false);
+    setAmvBrand(firstBrand);
+    setAmvModel(AMV_BRAND_MODELS[vehicleCategory][firstBrand].models[0]);
+    setAmvKms(vehicleCategory === "bike" ? 14000 : 32000);
+    setAmvCalculated(false);
+  }, [initialInsCategory, vehicleCategory]);
 
   if (!activeService) return null;
 
   const cityInfo: CityInfo =
     CITIES.find((c) => c.name === selectedCity) || CITIES[0];
 
-  const basePrice = amvCategory === "car" ? 1150000 : 210000;
+  const selectedBrandEntry = amvBrandMap[amvBrand] || amvBrandMap[amvBrands[0]];
+  const basePrice = selectedBrandEntry?.basePrice || (vehicleCategory === "car" ? 1150000 : 210000);
   const agePenalty = Math.max(0, 2026 - amvYear) * 0.095;
   const kmPenalty = Math.min(0.25, (amvKms / 100000) * 0.16);
   const amvMid = Math.round(basePrice * Math.max(0.32, 1 - agePenalty - kmPenalty));
@@ -260,7 +334,7 @@ export const UtilityServiceModal: React.FC<UtilityServiceModalProps> = ({
   const amvHigh = Math.round(amvMid * 1.07);
 
   // Challan filtering for active plate
-  const activePlateNorm = normalizeRegNo(challanReg) || "TS13EH4248";
+  const activePlateNorm = normalizeRegNo(challanReg) || defaultPlate;
   const pendingForPlate = challans.filter(
     (c) => normalizeRegNo(c.regNo) === activePlateNorm && c.status === "pending"
   );
@@ -275,7 +349,7 @@ export const UtilityServiceModal: React.FC<UtilityServiceModalProps> = ({
   const totalSelectedFine = effectiveSelectedChallans.reduce((s, c) => s + c.fine, 0);
 
   const handleRunRcCheck = (plateRaw?: string) => {
-    const clean = normalizeRegNo(plateRaw || rcInput) || "TS13EH4248";
+    const clean = normalizeRegNo(plateRaw || rcInput) || defaultRcPlate;
     setRcInput(clean);
     const report = lookupRcReport(clean);
     setRcReport(report);
@@ -382,7 +456,10 @@ export const UtilityServiceModal: React.FC<UtilityServiceModalProps> = ({
             <p className="text-xs text-slate-500">
               {activeService === "rc_check" && "Vahan Registry · API Sathi Ready"}
               {activeService === "challan" && "Parivahan e-Court · Bharat Connect (BBPS) Ready"}
-              {activeService === "insurance" && "POSP Commission-Ready · Car & Two-Wheeler Quotes"}
+              {activeService === "insurance" &&
+                `POSP Commission-Ready · Locked to ${
+                  vehicleCategory === "bike" ? "Bike & Two-Wheeler" : "Car & SUV"
+                } Mode`}
               {(activeService === "fastag" ||
                 activeService === "amv" ||
                 activeService === "fuel_ev") &&
@@ -400,29 +477,67 @@ export const UtilityServiceModal: React.FC<UtilityServiceModalProps> = ({
         </div>
 
         <div className="flex-1 overflow-y-auto p-5 space-y-5">
-          {/* 1. FASTAG RECHARGE (UNCHANGED) */}
+          {/* 1. FASTAG RECHARGE + AUTO-EARN ADRO COINS */}
           {activeService === "fastag" && (
             <>
               {fastagDone ? (
-                <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-5 text-center space-y-2">
-                  <CheckCircle2 className="w-10 h-10 text-emerald-600 mx-auto" />
-                  <h4 className="text-base font-bold text-slate-900">
-                    ₹{fastagAmount} FASTag Top-Up Successful
-                  </h4>
-                  <p className="text-sm text-slate-600">
-                    Vehicle{" "}
-                    <span className="font-mono-num font-semibold">
-                      {fastagReg.toUpperCase()}
-                    </span>{" "}
-                    ({fastagBank}) credited instantly via UPI.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => setFastagDone(false)}
-                    className="mt-2 px-4 py-2 text-xs font-semibold rounded-lg bg-white border border-slate-200 text-slate-800 hover:bg-slate-50"
-                  >
-                    Recharge Another Tag
-                  </button>
+                <div className="space-y-3">
+                  <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-5 text-center space-y-2">
+                    <CheckCircle2 className="w-10 h-10 text-emerald-600 mx-auto" />
+                    <h4 className="text-base font-bold text-slate-900">
+                      ₹{fastagAmount} FASTag Top-Up Successful
+                    </h4>
+                    <p className="text-sm text-slate-600">
+                      Vehicle{" "}
+                      <span className="font-mono-num font-semibold">
+                        {fastagReg.toUpperCase()}
+                      </span>{" "}
+                      ({fastagBank}) credited instantly via UPI.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setFastagDone(false);
+                        setFastagCoinsEarned(0);
+                      }}
+                      className="mt-2 px-4 py-2 text-xs font-semibold rounded-lg bg-white border border-slate-200 text-slate-800 hover:bg-slate-50"
+                    >
+                      Recharge Another Tag
+                    </button>
+                  </div>
+
+                  {fastagCoinsEarned > 0 && (
+                    <div className="rounded-2xl bg-gradient-to-r from-amber-50 via-yellow-50 to-orange-50 border border-amber-300 p-4 space-y-2.5">
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="flex items-start gap-2.5">
+                          <span className="w-9 h-9 rounded-xl bg-amber-400 text-slate-950 flex items-center justify-center shrink-0">
+                            <Sparkles className="w-5 h-5" />
+                          </span>
+                          <div>
+                            <p className="text-sm font-extrabold text-slate-900">
+                              +{fastagCoinsEarned} ADRO Coins Credited!
+                            </p>
+                            <p className="text-xs text-slate-700 mt-0.5 leading-relaxed">
+                              Spend your coins for up to {rewardRules.maxRedeemDiscountPercent}% off
+                              Genuine Spare Parts, Paid RC/PDI Reports, Featured Seller Ads, or
+                              Post-Policy Insurance Service Vouchers.
+                            </p>
+                          </div>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onClose();
+                          onOpenRewards();
+                        }}
+                        className="w-full h-10 rounded-xl bg-slate-900 hover:bg-slate-800 text-amber-300 text-xs font-bold flex items-center justify-center gap-1.5 transition"
+                      >
+                        <Coins className="w-4 h-4" />
+                        Open ADRO Rewards Wallet ({coinBalance} Coins)
+                      </button>
+                    </div>
+                  )}
                 </div>
               ) : (
                 <div className="space-y-4">
@@ -487,9 +602,38 @@ export const UtilityServiceModal: React.FC<UtilityServiceModalProps> = ({
                       ))}
                     </div>
                   </div>
+                  <div className="rounded-xl bg-amber-50 border border-amber-200 px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs">
+                    <span className="font-semibold text-amber-900 flex items-center gap-1.5">
+                      <Coins className="w-4 h-4 text-amber-600 shrink-0" />
+                      Earn {rewardRules.utilityEarnPercent}% back in ADRO Coins (up to{" "}
+                      {rewardRules.utilityEarnCap} coins)
+                    </span>
+                    <span className="font-bold text-amber-800 tabular-nums shrink-0">
+                      +
+                      {Math.min(
+                        rewardRules.utilityEarnCap,
+                        Math.round((fastagAmount * rewardRules.utilityEarnPercent) / 100)
+                      )}{" "}
+                      Coins
+                    </span>
+                  </div>
                   <button
                     type="button"
-                    onClick={() => setFastagDone(true)}
+                    onClick={() => {
+                      const earned = Math.min(
+                        rewardRules.utilityEarnCap,
+                        Math.round((fastagAmount * rewardRules.utilityEarnPercent) / 100)
+                      );
+                      if (earned > 0) {
+                        onEarnCoins(
+                          earned,
+                          `FASTag Recharge · ${fastagReg.toUpperCase()}`,
+                          `${rewardRules.utilityEarnPercent}% ADRO Coins reward on ₹${fastagAmount} top-up`
+                        );
+                      }
+                      setFastagCoinsEarned(earned);
+                      setFastagDone(true);
+                    }}
                     className="w-full h-12 rounded-xl bg-[#E84A24] hover:bg-[#d13e1b] text-white font-semibold text-sm transition"
                   >
                     Proceed to Pay ₹{fastagAmount} via UPI
@@ -550,9 +694,14 @@ export const UtilityServiceModal: React.FC<UtilityServiceModalProps> = ({
                 )}
 
                 {/* Quick sample plate switchers */}
-                <div className="flex items-center gap-1.5 text-[11px]">
-                  <span className="text-slate-400">Quick check:</span>
-                  {["TS13EH4248", "TS15EX4499", "TS09FE7721"].map((p) => (
+                <div className="flex items-center gap-1.5 text-[11px] flex-wrap">
+                  <span className="text-slate-400">
+                    Quick check ({vehicleCategory === "bike" ? "Bikes" : "Cars"}):
+                  </span>
+                  {(vehicleCategory === "bike"
+                    ? ["TS08HC9901", "TS13EH4248"]
+                    : ["TS15EX4499", "TS07JC3304", "TS09FE7721"]
+                  ).map((p) => (
                     <button
                       key={p}
                       type="button"
@@ -602,21 +751,53 @@ export const UtilityServiceModal: React.FC<UtilityServiceModalProps> = ({
               </div>
 
               {bbpsReceiptRef && (
-                <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-between gap-3 text-xs">
-                  <div className="flex items-center gap-2 text-emerald-900 font-semibold">
-                    <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                    <span>
-                      Bharat Connect (BBPS) payment successful · Ref{" "}
-                      <span className="font-mono-num">{bbpsReceiptRef}</span>
-                    </span>
+                <div className="space-y-2.5">
+                  <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-between gap-3 text-xs">
+                    <div className="flex items-center gap-2 text-emerald-900 font-semibold">
+                      <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                      <span>
+                        Bharat Connect (BBPS) payment successful · Ref{" "}
+                        <span className="font-mono-num">{bbpsReceiptRef}</span>
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setChallanTab("paid")}
+                      className="font-bold text-emerald-800 underline shrink-0"
+                    >
+                      View Paid
+                    </button>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => setChallanTab("paid")}
-                    className="font-bold text-emerald-800 underline shrink-0"
-                  >
-                    View Paid
-                  </button>
+
+                  {challanCoinsEarned > 0 && (
+                    <div className="rounded-xl bg-gradient-to-r from-amber-50 via-yellow-50 to-orange-50 border border-amber-300 p-3.5 flex flex-wrap items-center justify-between gap-3">
+                      <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                        <span className="w-8 h-8 rounded-lg bg-amber-400 text-slate-950 flex items-center justify-center shrink-0">
+                          <Sparkles className="w-4 h-4" />
+                        </span>
+                        <div>
+                          <p className="text-xs sm:text-sm font-extrabold text-slate-900">
+                            +{challanCoinsEarned} ADRO Coins Earned!
+                          </p>
+                          <p className="text-[11px] text-slate-700 mt-0.5">
+                            Redeem for up to {rewardRules.maxRedeemDiscountPercent}% off Spare Parts,
+                            Paid RC/PDI Reports, Featured Ads, or Insurance Service Vouchers.
+                          </p>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onClose();
+                          onOpenRewards();
+                        }}
+                        className="px-3 py-2 rounded-lg bg-slate-900 text-amber-300 text-[11px] font-bold flex items-center gap-1 shrink-0"
+                      >
+                        <Coins className="w-3.5 h-3.5" />
+                        Rewards Wallet
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -719,14 +900,48 @@ export const UtilityServiceModal: React.FC<UtilityServiceModalProps> = ({
                         );
                       })}
 
+                      {totalSelectedFine > 0 && (
+                        <div className="rounded-xl bg-amber-50 border border-amber-200 px-3.5 py-2 flex items-center justify-between gap-2 text-xs">
+                          <span className="font-semibold text-amber-900 flex items-center gap-1.5">
+                            <Coins className="w-4 h-4 text-amber-600 shrink-0" />
+                            Auto-Earn {rewardRules.utilityEarnPercent}% back in ADRO Coins (cap{" "}
+                            {rewardRules.utilityEarnCap})
+                          </span>
+                          <span className="font-bold text-amber-800 tabular-nums">
+                            +
+                            {Math.min(
+                              rewardRules.utilityEarnCap,
+                              Math.round((totalSelectedFine * rewardRules.utilityEarnPercent) / 100)
+                            )}{" "}
+                            Coins
+                          </span>
+                        </div>
+                      )}
+
                       <button
                         type="button"
                         disabled={effectiveSelectedChallans.length === 0}
                         onClick={() => {
                           const ids = effectiveSelectedChallans.map((c) => c.id);
+                          const earned = Math.min(
+                            rewardRules.utilityEarnCap,
+                            Math.round((totalSelectedFine * rewardRules.utilityEarnPercent) / 100)
+                          );
                           onPayChallans(ids);
+                          if (earned > 0) {
+                            onEarnCoins(
+                              earned,
+                              `E-Challan Paid · ${activePlateNorm}`,
+                              `${rewardRules.utilityEarnPercent}% ADRO Coins reward on ₹${totalSelectedFine.toLocaleString(
+                                "en-IN"
+                              )} fine clearance`
+                            );
+                          }
+                          setChallanCoinsEarned(earned);
                           setSelectedChallanIds([]);
-                          setBbpsReceiptRef(`BBPS-${Math.floor(10000000 + Math.random() * 90000000)}`);
+                          setBbpsReceiptRef(
+                            `BBPS-${Math.floor(10000000 + Math.random() * 90000000)}`
+                          );
                         }}
                         className="w-full h-12 rounded-xl bg-[#E84A24] hover:bg-[#d13e1b] disabled:opacity-50 text-white text-sm font-bold transition tabular-nums"
                       >
@@ -825,8 +1040,13 @@ export const UtilityServiceModal: React.FC<UtilityServiceModalProps> = ({
               </form>
 
               <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-                <span className="text-slate-400">Sample Plates:</span>
-                {["TS13EH4248", "TS15EX4499", "TS07JC3304", "KA03MN8821"].map((sample) => (
+                <span className="text-slate-400">
+                  Sample Plates ({vehicleCategory === "bike" ? "Two-Wheelers" : "Cars"}):
+                </span>
+                {(vehicleCategory === "bike"
+                  ? ["TS13EH4248", "TS08HC9901"]
+                  : ["TS15EX4499", "TS07JC3304", "KA03MN8821"]
+                ).map((sample) => (
                   <button
                     key={sample}
                     type="button"
@@ -916,14 +1136,138 @@ export const UtilityServiceModal: React.FC<UtilityServiceModalProps> = ({
                     </div>
                   </div>
 
+                  {/* Paid Full RC History & 200-Point PDI Report with ADRO Coins Redemption */}
+                  {(() => {
+                    const reportPrice = rcReport.category === "bike" ? 199 : 299;
+                    const rcCouponActive =
+                      coupons.find((c) => c.scope === "rc_pdi")?.active ?? true;
+                    const maxDiscount = rcCouponActive
+                      ? Math.min(
+                          coinBalance,
+                          Math.round((reportPrice * rewardRules.maxRedeemDiscountPercent) / 100)
+                        )
+                      : 0;
+                    const coinsApplied = rcUseCoins ? maxDiscount : 0;
+                    const finalPrice = reportPrice - coinsApplied;
+                    const isUnlocked = rcUnlockedPlates.includes(rcReport.regNo);
+
+                    return isUnlocked ? (
+                      <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4 space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-extrabold text-emerald-900 flex items-center gap-1.5">
+                            <FileCheck2 className="w-4 h-4 text-emerald-600" />
+                            Full RC History &amp; 200-Point PDI Report Unlocked
+                          </span>
+                          <span className="text-[11px] font-mono-num font-bold text-emerald-800">
+                            {rcReport.regNo}
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-2 gap-2 text-xs pt-1">
+                          <div className="bg-white rounded-xl p-2.5 border border-emerald-100">
+                            <p className="text-slate-500">Accident / Flood History</p>
+                            <p className="font-bold text-emerald-700 mt-0.5">Clean · Zero Claims</p>
+                          </div>
+                          <div className="bg-white rounded-xl p-2.5 border border-emerald-100">
+                            <p className="text-slate-500">Odometer &amp; Blacklist</p>
+                            <p className="font-bold text-emerald-700 mt-0.5">Verified Genuine</p>
+                          </div>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="rounded-2xl border border-amber-200 bg-amber-50/60 p-4 space-y-3">
+                        <div className="flex items-start justify-between gap-3">
+                          <div>
+                            <p className="text-sm font-extrabold text-slate-900 flex items-center gap-1.5">
+                              <FileCheck2 className="w-4 h-4 text-[#E84A24]" />
+                              Unlock Full RC History &amp; 200-Point PDI Report
+                            </p>
+                            <p className="text-xs text-slate-600 mt-0.5">
+                              Includes service history, accident/flood check &amp; blacklist audit.
+                            </p>
+                          </div>
+                          <div className="text-right shrink-0 tabular-nums">
+                            {coinsApplied > 0 && (
+                              <p className="text-[11px] text-slate-400 line-through">
+                                ₹{reportPrice}
+                              </p>
+                            )}
+                            <p className="text-base font-extrabold text-slate-900">
+                              ₹{finalPrice}
+                            </p>
+                          </div>
+                        </div>
+
+                        {rcCouponActive && (
+                          <label className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-white border border-amber-200 cursor-pointer text-xs">
+                            <span className="flex items-center gap-2 font-semibold text-slate-800">
+                              <input
+                                type="checkbox"
+                                checked={rcUseCoins && maxDiscount > 0}
+                                disabled={maxDiscount <= 0}
+                                onChange={(e) => setRcUseCoins(e.target.checked)}
+                                className="w-4 h-4 accent-[#E84A24]"
+                              />
+                              <Coins className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                              Redeem ADRO Coins (Up to {rewardRules.maxRedeemDiscountPercent}% off)
+                            </span>
+                            <span className="font-bold text-emerald-700 tabular-nums shrink-0">
+                              {maxDiscount > 0
+                                ? `-₹${maxDiscount} (${maxDiscount} Coins)`
+                                : "0 Coins"}
+                            </span>
+                          </label>
+                        )}
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (coinsApplied > 0) {
+                              onRedeemCoins(
+                                coinsApplied,
+                                `Paid RC & PDI Report · ${rcReport.regNo}`,
+                                `Saved ₹${coinsApplied} (${rewardRules.maxRedeemDiscountPercent}% cap) with ADRO Coins`
+                              );
+                            }
+                            setRcUnlockedPlates((prev) => [...prev, rcReport.regNo]);
+                          }}
+                          className="w-full h-10 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition tabular-nums"
+                        >
+                          Unlock Full RC &amp; PDI Report · ₹{finalPrice}
+                        </button>
+                      </div>
+                    );
+                  })()}
+
                   <button
                     type="button"
                     onClick={() => {
-                      setAmvCategory(rcReport.category);
-                      setAmvBrand(rcReport.brand);
-                      setAmvModel(rcReport.model);
+                      if (onOpenAmvWithPrefill) {
+                        onClose();
+                        onOpenAmvWithPrefill({
+                          category: rcReport.category,
+                          brand: rcReport.brand,
+                          model: rcReport.model,
+                          year: rcReport.year,
+                          kms: rcReport.category === "bike" ? 14000 : 32000,
+                        });
+                        return;
+                      }
+                      if (rcReport.category !== vehicleCategory) {
+                        onSwitchVehicleCategory?.(rcReport.category);
+                      }
+                      const brandEntry = AMV_BRAND_MODELS[rcReport.category];
+                      const matchedBrand =
+                        Object.keys(brandEntry).find((b) =>
+                          b.toLowerCase().includes(rcReport.brand.toLowerCase())
+                        ) || Object.keys(brandEntry)[0];
+                      setAmvBrand(matchedBrand);
+                      setAmvModel(
+                        brandEntry[matchedBrand].models.find((m) =>
+                          m.toLowerCase().includes(rcReport.model.toLowerCase())
+                        ) || brandEntry[matchedBrand].models[0]
+                      );
                       setAmvYear(rcReport.year);
-                      setAmvKms(32000);
+                      setAmvKms(rcReport.category === "bike" ? 14000 : 32000);
                       setAmvCalculated(true);
                       onSelectService("amv");
                     }}
@@ -937,47 +1281,36 @@ export const UtilityServiceModal: React.FC<UtilityServiceModalProps> = ({
             </div>
           )}
 
-          {/* 4. UPGRADED MOTOR INSURANCE POSP COMMISSION-READY HUB */}
+          {/* 4. UPGRADED MOTOR INSURANCE POSP COMMISSION-READY HUB (LOCKED TO GLOBAL MODE) */}
           {activeService === "insurance" && (
             <div className="space-y-5">
-              {/* Car vs Bike Selector Cards matching Reference */}
-              <div className="grid grid-cols-2 gap-3">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setInsCategory("car");
-                    setInsCheckoutRef(null);
-                  }}
-                  className={`p-3.5 rounded-2xl border text-left transition flex items-center justify-between ${
-                    insCategory === "car"
-                      ? "border-[#143E47] bg-teal-50/70"
-                      : "border-slate-200 bg-white hover:bg-slate-50"
-                  }`}
-                >
+              {/* Strictly Locked Mode Banner */}
+              <div className="p-3.5 rounded-2xl border border-[#143E47]/30 bg-teal-50/70 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <span className="w-10 h-10 rounded-xl bg-[#143E47] text-white flex items-center justify-center shrink-0">
+                    {insCategory === "bike" ? (
+                      <Bike className="w-5 h-5" />
+                    ) : (
+                      <CarFront className="w-5 h-5" />
+                    )}
+                  </span>
                   <div>
-                    <p className="text-sm font-bold text-slate-900">Car insurance</p>
-                    <p className="text-[11px] text-slate-500">Zero-Dep &amp; Cashless</p>
+                    <p className="text-sm font-bold text-slate-900">
+                      {insCategory === "bike"
+                        ? "Bike & Two-Wheeler Insurance"
+                        : "Car & SUV Motor Insurance"}
+                    </p>
+                    <p className="text-[11px] text-slate-600">
+                      {insCategory === "bike"
+                        ? "Zero-Dep, Third-Party & EV Scooter Renewal"
+                        : "Zero-Dep, Own Damage & 5,200+ Cashless Garages"}
+                    </p>
                   </div>
-                  <CarFront className="w-6 h-6 text-[#143E47]" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setInsCategory("bike");
-                    setInsCheckoutRef(null);
-                  }}
-                  className={`p-3.5 rounded-2xl border text-left transition flex items-center justify-between ${
-                    insCategory === "bike"
-                      ? "border-[#143E47] bg-teal-50/70"
-                      : "border-slate-200 bg-white hover:bg-slate-50"
-                  }`}
-                >
-                  <div>
-                    <p className="text-sm font-bold text-slate-900">Bike insurance</p>
-                    <p className="text-[11px] text-slate-500">Two-Wheeler &amp; EV</p>
-                  </div>
-                  <Bike className="w-6 h-6 text-[#143E47]" />
-                </button>
+                </div>
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-[11px] font-bold text-slate-700 shrink-0">
+                  <Lock className="w-3 h-3 text-[#E84A24]" />
+                  {insCategory === "bike" ? "Bike Mode" : "Car Mode"}
+                </span>
               </div>
 
               {/* Reg No Input */}
@@ -1118,9 +1451,9 @@ export const UtilityServiceModal: React.FC<UtilityServiceModalProps> = ({
                 </div>
               </div>
 
-              {/* Insure / Renew Now CTA (POSP Partner Ready) */}
+              {/* Compliant Post-Policy ADRO Coins Gift Option + Insure / Renew Now CTA */}
               {insCheckoutRef ? (
-                <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 space-y-1.5 text-center">
+                <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 space-y-2 text-center">
                   <BadgeCheck className="w-8 h-8 text-emerald-600 mx-auto" />
                   <p className="text-sm font-bold text-slate-900">
                     POSP Partner Proposal Generated!
@@ -1128,27 +1461,85 @@ export const UtilityServiceModal: React.FC<UtilityServiceModalProps> = ({
                   <p className="text-xs text-slate-600">
                     Quote Ref <strong className="font-mono-num">{insCheckoutRef}</strong> for{" "}
                     <strong className="font-mono-num">{insReg}</strong> ({insPlanType}) is ready
-                    for payment &amp; instant policy issuance.
+                    for full official insurer premium payment &amp; instant policy issuance.
                   </p>
+                  {insVoucherClaimedRef && (
+                    <div className="mt-2 p-2.5 rounded-xl bg-amber-50 border border-amber-300 text-xs text-amber-950 font-semibold">
+                      🎁 Post-Policy ₹{rewardRules.insuranceVoucherValueInr} Cashback / Free Service
+                      Voucher queued! (Issued automatically after full policy payment · Ref{" "}
+                      <span className="font-mono-num">{insVoucherClaimedRef}</span>)
+                    </div>
+                  )}
                 </div>
               ) : (
-                <button
-                  type="button"
-                  onClick={() =>
-                    setInsCheckoutRef(
-                      `ADRO-POSP-${Math.floor(100000 + Math.random() * 900000)}`
-                    )
-                  }
-                  className="w-full h-12 rounded-xl bg-[#E84A24] hover:bg-[#d13e1b] text-white text-sm font-bold flex items-center justify-center gap-2 transition"
-                >
-                  <Shield className="w-4 h-4" />
-                  Insure / Renew Now · ₹
-                  {(
-                    insurerQuotes.find((q) => q.id === insSelectedInsurer)?.price ||
-                    baseInsPremium
-                  ).toLocaleString("en-IN")}
-                  <ExternalLink className="w-4 h-4" />
-                </button>
+                <div className="space-y-3">
+                  {(coupons.find((c) => c.scope === "insurance_voucher")?.active ?? true) && (
+                    <label className="block rounded-2xl border border-amber-300 bg-amber-50/70 p-3.5 cursor-pointer space-y-1.5">
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="flex items-start gap-2.5">
+                          <input
+                            type="checkbox"
+                            checked={
+                              claimInsVoucher &&
+                              coinBalance >= rewardRules.insuranceVoucherCoinCost
+                            }
+                            disabled={coinBalance < rewardRules.insuranceVoucherCoinCost}
+                            onChange={(e) => setClaimInsVoucher(e.target.checked)}
+                            className="mt-0.5 w-4 h-4 accent-[#E84A24]"
+                          />
+                          <div>
+                            <p className="text-xs sm:text-sm font-bold text-slate-900 flex items-center gap-1.5">
+                              <Gift className="w-4 h-4 text-[#E84A24] shrink-0" />
+                              Claim Post-Policy Cashback / Free Service Voucher with ADRO Coins
+                            </p>
+                            <p className="text-[11px] text-slate-600 mt-0.5">
+                              Promotional gift (₹{rewardRules.insuranceVoucherValueInr} value) issued
+                              after paying the 100% full official insurer premium. Does not alter
+                              official IRDAI tariff.
+                            </p>
+                          </div>
+                        </div>
+                        <span className="px-2 py-1 rounded-lg bg-white border border-amber-200 text-[11px] font-bold text-amber-900 tabular-nums shrink-0">
+                          {rewardRules.insuranceVoucherCoinCost} Coins
+                        </span>
+                      </div>
+                      {coinBalance < rewardRules.insuranceVoucherCoinCost && (
+                        <p className="text-[11px] text-rose-700 font-medium pl-6">
+                          You have {coinBalance} Coins · Need{" "}
+                          {rewardRules.insuranceVoucherCoinCost} Coins (Earn via FASTag or E-Challan).
+                        </p>
+                      )}
+                    </label>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const ref = `ADRO-POSP-${Math.floor(100000 + Math.random() * 900000)}`;
+                      setInsCheckoutRef(ref);
+                      if (
+                        claimInsVoucher &&
+                        coinBalance >= rewardRules.insuranceVoucherCoinCost
+                      ) {
+                        onClaimInsuranceVoucher(
+                          rewardRules.insuranceVoucherCoinCost,
+                          insReg,
+                          ref
+                        );
+                        setInsVoucherClaimedRef(`SERV-${Math.floor(1000 + Math.random() * 9000)}`);
+                      }
+                    }}
+                    className="w-full h-12 rounded-xl bg-[#E84A24] hover:bg-[#d13e1b] text-white text-sm font-bold flex items-center justify-center gap-2 transition"
+                  >
+                    <Shield className="w-4 h-4" />
+                    Insure / Renew Now · ₹
+                    {(
+                      insurerQuotes.find((q) => q.id === insSelectedInsurer)?.price ||
+                      baseInsPremium
+                    ).toLocaleString("en-IN")}
+                    <ExternalLink className="w-4 h-4" />
+                  </button>
+                </div>
               )}
 
               {/* Expandable Insurance FAQs Accordion */}
@@ -1188,53 +1579,69 @@ export const UtilityServiceModal: React.FC<UtilityServiceModalProps> = ({
             </div>
           )}
 
-          {/* 5. AMV VALUATION */}
+          {/* 5. AMV VALUATION (STRICTLY LOCKED TO GLOBAL CAR | BIKE MODE) */}
           {activeService === "amv" && (
             <div className="space-y-4">
-              <div className="flex gap-2 p-1 bg-slate-100 rounded-xl w-fit">
-                {(["car", "bike"] as VehicleCategory[]).map((cat) => (
-                  <button
-                    key={cat}
-                    type="button"
-                    onClick={() => {
-                      setAmvCategory(cat);
-                      setAmvBrand(cat === "car" ? "Tata" : "Royal Enfield");
-                      setAmvModel(cat === "car" ? "Nexon XZ Plus" : "Classic 350");
-                      setAmvCalculated(false);
-                    }}
-                    className={`px-4 py-1.5 rounded-lg text-xs font-semibold transition ${
-                      amvCategory === cat
-                        ? "bg-white text-slate-900 shadow-sm"
-                        : "text-slate-600"
-                    }`}
-                  >
-                    {cat === "car" ? "Car Valuation" : "Bike Valuation"}
-                  </button>
-                ))}
+              <div className="p-3 rounded-xl bg-slate-100 border border-slate-200 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  {vehicleCategory === "bike" ? (
+                    <Bike className="w-4 h-4 text-[#E84A24]" />
+                  ) : (
+                    <CarFront className="w-4 h-4 text-[#E84A24]" />
+                  )}
+                  <span className="text-xs font-bold text-slate-900">
+                    Vehicle Type:{" "}
+                    {vehicleCategory === "bike"
+                      ? "Bikes, Scooters & Superbikes"
+                      : "Cars & SUVs"}
+                  </span>
+                </div>
+                <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-500">
+                  <Lock className="w-3 h-3" />
+                  Synced to top switch
+                </span>
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Brand
+                    {vehicleCategory === "bike" ? "Two-Wheeler Brand" : "Car Brand"}
                   </label>
-                  <input
-                    type="text"
+                  <select
                     value={amvBrand}
-                    onChange={(e) => setAmvBrand(e.target.value)}
-                    className="w-full h-10 px-3 rounded-xl border border-slate-300 text-sm"
-                  />
+                    onChange={(e) => {
+                      const nextBrand = e.target.value;
+                      setAmvBrand(nextBrand);
+                      setAmvModel(amvBrandMap[nextBrand]?.models[0] || "");
+                      setAmvCalculated(false);
+                    }}
+                    className="w-full h-10 px-3 rounded-xl border border-slate-300 text-sm bg-white"
+                  >
+                    {amvBrands.map((b) => (
+                      <option key={b} value={b}>
+                        {b}
+                      </option>
+                    ))}
+                  </select>
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
                     Model &amp; Trim
                   </label>
-                  <input
-                    type="text"
+                  <select
                     value={amvModel}
-                    onChange={(e) => setAmvModel(e.target.value)}
-                    className="w-full h-10 px-3 rounded-xl border border-slate-300 text-sm"
-                  />
+                    onChange={(e) => {
+                      setAmvModel(e.target.value);
+                      setAmvCalculated(false);
+                    }}
+                    className="w-full h-10 px-3 rounded-xl border border-slate-300 text-sm bg-white"
+                  >
+                    {(selectedBrandEntry?.models || []).map((m) => (
+                      <option key={m} value={m}>
+                        {m}
+                      </option>
+                    ))}
+                  </select>
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
@@ -1245,7 +1652,10 @@ export const UtilityServiceModal: React.FC<UtilityServiceModalProps> = ({
                     min={2005}
                     max={2026}
                     value={amvYear}
-                    onChange={(e) => setAmvYear(Number(e.target.value) || 2022)}
+                    onChange={(e) => {
+                      setAmvYear(Number(e.target.value) || 2022);
+                      setAmvCalculated(false);
+                    }}
                     className="w-full h-10 px-3 rounded-xl border border-slate-300 text-sm tabular-nums"
                   />
                 </div>
@@ -1258,7 +1668,10 @@ export const UtilityServiceModal: React.FC<UtilityServiceModalProps> = ({
                     min={500}
                     step={1000}
                     value={amvKms}
-                    onChange={(e) => setAmvKms(Number(e.target.value) || 20000)}
+                    onChange={(e) => {
+                      setAmvKms(Number(e.target.value) || 20000);
+                      setAmvCalculated(false);
+                    }}
                     className="w-full h-10 px-3 rounded-xl border border-slate-300 text-sm tabular-nums"
                   />
                 </div>
@@ -1298,7 +1711,7 @@ export const UtilityServiceModal: React.FC<UtilityServiceModalProps> = ({
                     onClick={() => {
                       onClose();
                       onListWithValuation({
-                        category: amvCategory,
+                        category: vehicleCategory,
                         brand: amvBrand,
                         model: amvModel,
                         year: amvYear,

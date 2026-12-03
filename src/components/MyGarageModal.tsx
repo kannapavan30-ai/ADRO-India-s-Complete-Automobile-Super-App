@@ -22,6 +22,10 @@ import {
   Car,
   Bike,
   Warehouse,
+  QrCode,
+  Share2,
+  Download,
+  Droplets,
 } from "lucide-react";
 import {
   ChallanRecord,
@@ -31,6 +35,7 @@ import {
   VehicleCategory,
 } from "../types/adro";
 import {
+  DEFAULT_VIRTUAL_DL,
   IMG_BIKE_CRUISER,
   IMG_CAR_HATCH,
   IMG_CAR_SUV,
@@ -39,6 +44,80 @@ import { formatPlateDisplay, normalizeRegNo } from "../data/vahanMock";
 import { VehicleImage } from "./BrandMark";
 
 type WalletTab = "alerts" | "rc" | "insurance" | "pucc" | "documents";
+
+const VirtualQrCode: React.FC<{ value: string; size?: number }> = ({
+  value,
+  size = 86,
+}) => {
+  const grid = 21;
+  const cells: boolean[] = [];
+
+  let seed = 2166136261;
+  for (let i = 0; i < value.length; i += 1) {
+    seed ^= value.charCodeAt(i);
+    seed = Math.imul(seed, 16777619);
+  }
+
+  const isFinder = (r: number, c: number, top: number, left: number) => {
+    const dr = r - top;
+    const dc = c - left;
+    if (dr < 0 || dr > 6 || dc < 0 || dc > 6) return null;
+    if (dr === 0 || dr === 6 || dc === 0 || dc === 6) return true;
+    if (dr >= 2 && dr <= 4 && dc >= 2 && dc <= 4) return true;
+    return false;
+  };
+
+  for (let r = 0; r < grid; r += 1) {
+    for (let c = 0; c < grid; c += 1) {
+      const f1 = isFinder(r, c, 0, 0);
+      const f2 = isFinder(r, c, 0, grid - 7);
+      const f3 = isFinder(r, c, grid - 7, 0);
+      if (f1 !== null) {
+        cells.push(f1);
+        continue;
+      }
+      if (f2 !== null) {
+        cells.push(f2);
+        continue;
+      }
+      if (f3 !== null) {
+        cells.push(f3);
+        continue;
+      }
+      if ((r === 7 && (c < 8 || c > grid - 9)) || (c === 7 && (r < 8 || r > grid - 9))) {
+        cells.push(false);
+        continue;
+      }
+      if (r === 6 || c === 6) {
+        cells.push((r + c) % 2 === 0);
+        continue;
+      }
+      seed ^= (r + 1) * 37 + (c + 1) * 101;
+      seed = Math.imul(seed, 16777619);
+      cells.push(((seed >>> 3) & 1) === 1);
+    }
+  }
+
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox={`0 0 ${grid} ${grid}`}
+      shapeRendering="crispEdges"
+      role="img"
+      aria-label={`mParivahan QR Code for ${value}`}
+      className="block"
+    >
+      <rect width={grid} height={grid} fill="#FFFFFF" />
+      {cells.map((filled, idx) => {
+        if (!filled) return null;
+        const r = Math.floor(idx / grid);
+        const c = idx % grid;
+        return <rect key={idx} x={c} y={r} width={1} height={1} fill="#0F172A" />;
+      })}
+    </svg>
+  );
+};
 
 interface MyGarageModalProps {
   open: boolean;
@@ -135,6 +214,16 @@ export const MyGarageModal: React.FC<MyGarageModalProps> = ({
   const [showProfileBar, setShowProfileBar] = useState(false);
   const [loginName, setLoginName] = useState(userName || "Prashanth Reddy");
   const [loginPhone, setLoginPhone] = useState("+91 98480 44120");
+
+  // NextGen mParivahan Virtual RC & Virtual DL state
+  const [virtualCardView, setVirtualCardView] = useState<"rc" | "dl">("rc");
+  const [dlBloodGroup, setDlBloodGroup] = useState(DEFAULT_VIRTUAL_DL.bloodGroup);
+  const [qrZoomPayload, setQrZoomPayload] = useState<{
+    title: string;
+    subtitle: string;
+    value: string;
+  } | null>(null);
+  const [digitalShareNotice, setDigitalShareNotice] = useState<string | null>(null);
 
   if (!open) return null;
 
@@ -1087,10 +1176,346 @@ export const MyGarageModal: React.FC<MyGarageModalProps> = ({
                 </div>
               )}
 
-              {/* TAB 5: DOCUMENTS (mParivahan-Style Digital Locker) */}
+              {/* TAB 5: DOCUMENTS (NextGen mParivahan Virtual RC & DL + Digital Locker) */}
               {walletTab === "documents" && (
-                <div className="space-y-3.5">
-                  <div className="flex items-center justify-between">
+                <div className="space-y-4">
+                  {/* NextGen mParivahan Virtual RC / Virtual DL Switcher */}
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h3 className="text-base font-bold text-slate-900 flex items-center gap-1.5">
+                        <QrCode className="w-4 h-4 text-[#143E47]" />
+                        NextGen mParivahan Virtual Cards
+                      </h3>
+                      <p className="text-[11px] text-slate-500">
+                        Legally valid digital RC &amp; Driving Licence under IT Act / MV Rules
+                      </p>
+                    </div>
+                    <div className="inline-flex rounded-xl bg-white border border-slate-200 p-0.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setVirtualCardView("rc");
+                          setDigitalShareNotice(null);
+                        }}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
+                          virtualCardView === "rc"
+                            ? "bg-[#143E47] text-white"
+                            : "text-slate-600 hover:text-slate-900"
+                        }`}
+                      >
+                        Virtual RC
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setVirtualCardView("dl");
+                          setDigitalShareNotice(null);
+                        }}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
+                          virtualCardView === "dl"
+                            ? "bg-[#143E47] text-white"
+                            : "text-slate-600 hover:text-slate-900"
+                        }`}
+                      >
+                        Virtual DL
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* VIRTUAL RC CARD */}
+                  {virtualCardView === "rc" && (
+                    <div className="rounded-2xl overflow-hidden shadow-md border border-[#143E47]/40 bg-gradient-to-br from-[#0F2E36] via-[#143E47] to-[#0A1F25] text-white">
+                      <div className="px-4 py-2.5 bg-white/10 border-b border-white/10 flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className="px-1.5 py-0.5 rounded bg-[#E84A24] text-[10px] font-extrabold tracking-wider">
+                            GOI
+                          </span>
+                          <span className="text-[11px] font-extrabold tracking-wider uppercase truncate">
+                            NextGen mParivahan · Virtual RC
+                          </span>
+                        </div>
+                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-500 text-white text-[10px] font-extrabold shrink-0">
+                          <CheckCircle2 className="w-3 h-3" />
+                          Valid / Active
+                        </span>
+                      </div>
+
+                      <div className="p-4 flex items-start justify-between gap-3">
+                        <div className="space-y-2 min-w-0 flex-1">
+                          <div>
+                            <p className="text-[10px] uppercase tracking-wider text-teal-200/80 font-semibold">
+                              Registration Number
+                            </p>
+                            <p className="text-lg font-extrabold font-mono-num tracking-wider text-white">
+                              {formatPlateDisplay(activeVehicle.regNo)}
+                            </p>
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-3 gap-y-1.5 text-xs">
+                            <div>
+                              <span className="block text-[10px] text-teal-200/80">Owner Name</span>
+                              <span className="font-bold text-white">
+                                {userLoggedIn
+                                  ? userName.toUpperCase()
+                                  : activeVehicle.rcReport.ownerNameMasked}
+                              </span>
+                            </div>
+                            <div>
+                              <span className="block text-[10px] text-teal-200/80">
+                                Maker / Model
+                              </span>
+                              <span className="font-bold text-white truncate block">
+                                {activeVehicle.rcReport.brand} {activeVehicle.rcReport.model}
+                              </span>
+                            </div>
+                            <div>
+                              <span className="block text-[10px] text-teal-200/80">
+                                Reg Date / Valid Upto
+                              </span>
+                              <span className="font-semibold text-teal-50">
+                                {activeVehicle.rcReport.registrationDate} ·{" "}
+                                {activeVehicle.rcReport.fitnessValidUpto}
+                              </span>
+                            </div>
+                            <div>
+                              <span className="block text-[10px] text-teal-200/80">
+                                Fuel / RTO Office
+                              </span>
+                              <span className="font-semibold text-teal-50 truncate block">
+                                {activeVehicle.rcReport.fuel} · {activeVehicle.rcReport.rtoOffice}
+                              </span>
+                            </div>
+                          </div>
+
+                          <div className="pt-1 text-[11px] text-teal-100/90 flex flex-wrap gap-x-3 gap-y-0.5">
+                            <span>
+                              Insurance: <strong>{activeVehicle.rcReport.insuranceStatus}</strong> (
+                              {activeVehicle.rcReport.insuranceExpiry})
+                            </span>
+                            <span>
+                              PUCC: <strong>{activeVehicle.rcReport.puccStatus}</strong>
+                            </span>
+                          </div>
+                        </div>
+
+                        {/* Scannable QR Code */}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setQrZoomPayload({
+                              title: `Virtual RC · ${formatPlateDisplay(activeVehicle.regNo)}`,
+                              subtitle: `${activeVehicle.rcReport.brand} ${activeVehicle.rcReport.model} · Valid upto ${activeVehicle.rcReport.fitnessValidUpto}`,
+                              value: `MPARIVAHAN|RC|${activeVehicle.regNo}|${activeVehicle.rcReport.chassisNoMasked}|VALID:${activeVehicle.rcReport.fitnessValidUpto}`,
+                            })
+                          }
+                          className="shrink-0 bg-white p-2 rounded-xl shadow-md hover:scale-[1.02] transition text-center"
+                          title="Tap to enlarge mParivahan QR Code"
+                        >
+                          <VirtualQrCode
+                            value={`MPARIVAHAN|RC|${activeVehicle.regNo}|${activeVehicle.rcReport.chassisNoMasked}|VALID:${activeVehicle.rcReport.fitnessValidUpto}`}
+                            size={82}
+                          />
+                          <span className="block text-[9px] font-bold text-slate-700 mt-1">
+                            Tap QR
+                          </span>
+                        </button>
+                      </div>
+
+                      <div className="px-4 py-2.5 bg-black/20 border-t border-white/10 flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-[11px] font-mono-num text-teal-200">
+                          Chassis: {activeVehicle.rcReport.chassisNoMasked}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const ownerDisplay = userLoggedIn
+                              ? userName.toUpperCase()
+                              : activeVehicle.rcReport.ownerNameMasked;
+                            const html = `<!doctype html><html><head><meta charset="utf-8"><title>Virtual RC - ${activeVehicle.regNo}</title><style>body{font-family:Arial,sans-serif;padding:24px;background:#f1f5f9}.card{max-width:560px;margin:0 auto;background:#0F2E36;color:#fff;border-radius:16px;padding:24px}.row{display:flex;justify-content:space-between;margin:8px 0;font-size:13px;border-bottom:1px solid rgba(255,255,255,.12);padding-bottom:6px}</style></head><body><div class="card"><h2>NextGen mParivahan · Virtual RC</h2><div class="row"><span>Reg No</span><strong>${formatPlateDisplay(activeVehicle.regNo)}</strong></div><div class="row"><span>Status</span><strong>Valid / Active</strong></div><div class="row"><span>Owner</span><strong>${ownerDisplay}</strong></div><div class="row"><span>Vehicle</span><strong>${activeVehicle.rcReport.brand} ${activeVehicle.rcReport.model}</strong></div><div class="row"><span>Fitness Valid Upto</span><strong>${activeVehicle.rcReport.fitnessValidUpto}</strong></div><div class="row"><span>Insurance</span><strong>${activeVehicle.rcReport.insuranceStatus} (${activeVehicle.rcReport.insuranceExpiry})</strong></div></div></body></html>`;
+                            const blob = new Blob([html], { type: "text/html;charset=utf-8" });
+                            const url = URL.createObjectURL(blob);
+                            const a = document.createElement("a");
+                            a.href = url;
+                            a.download = `ADRO_Virtual_RC_${activeVehicle.regNo}.html`;
+                            document.body.appendChild(a);
+                            a.click();
+                            document.body.removeChild(a);
+                            URL.revokeObjectURL(url);
+                            if (navigator.clipboard?.writeText) {
+                              navigator.clipboard
+                                .writeText(
+                                  `mParivahan Virtual RC | ${activeVehicle.regNo} | Owner: ${ownerDisplay} | Valid Upto: ${activeVehicle.rcReport.fitnessValidUpto} | Status: Valid/Active`
+                                )
+                                .catch(() => {});
+                            }
+                            setDigitalShareNotice(
+                              `Digital RC (${formatPlateDisplay(activeVehicle.regNo)}) downloaded & copied to share!`
+                            );
+                          }}
+                          className="px-3.5 py-1.5 rounded-lg bg-[#E84A24] hover:bg-[#d13e1b] text-white text-xs font-bold inline-flex items-center gap-1.5 transition"
+                        >
+                          <Share2 className="w-3.5 h-3.5" />
+                          Share / Download Digital RC
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* VIRTUAL DRIVING LICENCE (DL) CARD */}
+                  {virtualCardView === "dl" && (
+                    <div className="rounded-2xl overflow-hidden shadow-md border border-slate-700 bg-gradient-to-br from-slate-900 via-[#1E293B] to-[#0F172A] text-white">
+                      <div className="px-4 py-2.5 bg-white/10 border-b border-white/10 flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className="px-1.5 py-0.5 rounded bg-amber-400 text-slate-950 text-[10px] font-extrabold tracking-wider">
+                            DL
+                          </span>
+                          <span className="text-[11px] font-extrabold tracking-wider uppercase truncate">
+                            NextGen mParivahan · Virtual Driving Licence
+                          </span>
+                        </div>
+                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-500 text-white text-[10px] font-extrabold shrink-0">
+                          <CheckCircle2 className="w-3 h-3" />
+                          {DEFAULT_VIRTUAL_DL.status}
+                        </span>
+                      </div>
+
+                      <div className="p-4 flex items-start justify-between gap-3">
+                        <div className="space-y-2 min-w-0 flex-1">
+                          <div>
+                            <p className="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">
+                              Driving Licence Number
+                            </p>
+                            <p className="text-base sm:text-lg font-extrabold font-mono-num tracking-wider text-amber-300">
+                              {DEFAULT_VIRTUAL_DL.dlNumber}
+                            </p>
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-3 gap-y-1.5 text-xs">
+                            <div>
+                              <span className="block text-[10px] text-slate-400">
+                                Licence Holder
+                              </span>
+                              <span className="font-bold text-white">
+                                {userLoggedIn
+                                  ? userName.toUpperCase()
+                                  : DEFAULT_VIRTUAL_DL.holderName}
+                              </span>
+                            </div>
+                            <div>
+                              <span className="block text-[10px] text-slate-400">Blood Group</span>
+                              <div className="inline-flex items-center gap-1.5 mt-0.5">
+                                <Droplets className="w-3.5 h-3.5 text-rose-400" />
+                                <select
+                                  aria-label="Blood Group"
+                                  value={dlBloodGroup}
+                                  onChange={(e) => setDlBloodGroup(e.target.value)}
+                                  className="bg-slate-800 border border-slate-600 rounded px-1.5 py-0.5 text-xs font-bold text-white focus:outline-none"
+                                >
+                                  {["O+", "A+", "B+", "AB+", "O-", "A-", "B-", "AB-"].map((bg) => (
+                                    <option key={bg} value={bg}>
+                                      {bg}
+                                    </option>
+                                  ))}
+                                </select>
+                              </div>
+                            </div>
+                            <div>
+                              <span className="block text-[10px] text-slate-400">
+                                Issue &amp; Validity Dates
+                              </span>
+                              <span className="font-semibold text-slate-100">
+                                {DEFAULT_VIRTUAL_DL.issueDate} →{" "}
+                                <strong className="text-emerald-300">
+                                  {DEFAULT_VIRTUAL_DL.validTill}
+                                </strong>
+                              </span>
+                            </div>
+                            <div>
+                              <span className="block text-[10px] text-slate-400">
+                                Class of Vehicle (COV)
+                              </span>
+                              <span className="font-semibold text-slate-100">
+                                {DEFAULT_VIRTUAL_DL.covClasses}
+                              </span>
+                            </div>
+                          </div>
+
+                          <p className="text-[11px] text-slate-300 pt-0.5">
+                            DOB: {DEFAULT_VIRTUAL_DL.dob} · Authority:{" "}
+                            {DEFAULT_VIRTUAL_DL.rtoAuthority}
+                          </p>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setQrZoomPayload({
+                              title: `Virtual DL · ${DEFAULT_VIRTUAL_DL.dlNumber}`,
+                              subtitle: `${userLoggedIn ? userName.toUpperCase() : DEFAULT_VIRTUAL_DL.holderName} · Blood Group ${dlBloodGroup} · Valid Till ${DEFAULT_VIRTUAL_DL.validTill}`,
+                              value: `SARATHI|DL|${DEFAULT_VIRTUAL_DL.dlNumber}|BLOOD:${dlBloodGroup}|VALID:${DEFAULT_VIRTUAL_DL.validTill}`,
+                            })
+                          }
+                          className="shrink-0 bg-white p-2 rounded-xl shadow-md hover:scale-[1.02] transition text-center"
+                          title="Tap to enlarge mParivahan DL QR Code"
+                        >
+                          <VirtualQrCode
+                            value={`SARATHI|DL|${DEFAULT_VIRTUAL_DL.dlNumber}|BLOOD:${dlBloodGroup}|VALID:${DEFAULT_VIRTUAL_DL.validTill}`}
+                            size={82}
+                          />
+                          <span className="block text-[9px] font-bold text-slate-700 mt-1">
+                            Tap QR
+                          </span>
+                        </button>
+                      </div>
+
+                      <div className="px-4 py-2.5 bg-black/25 border-t border-white/10 flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-[11px] text-slate-300">
+                          Sarathi Parivahan Verified
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const holderDisplay = userLoggedIn
+                              ? userName.toUpperCase()
+                              : DEFAULT_VIRTUAL_DL.holderName;
+                            const html = `<!doctype html><html><head><meta charset="utf-8"><title>Virtual DL - ${DEFAULT_VIRTUAL_DL.dlNumber}</title><style>body{font-family:Arial,sans-serif;padding:24px;background:#f1f5f9}.card{max-width:560px;margin:0 auto;background:#0F172A;color:#fff;border-radius:16px;padding:24px}.row{display:flex;justify-content:space-between;margin:8px 0;font-size:13px;border-bottom:1px solid rgba(255,255,255,.12);padding-bottom:6px}</style></head><body><div class="card"><h2>NextGen mParivahan · Virtual Driving Licence</h2><div class="row"><span>DL Number</span><strong>${DEFAULT_VIRTUAL_DL.dlNumber}</strong></div><div class="row"><span>Status</span><strong>${DEFAULT_VIRTUAL_DL.status}</strong></div><div class="row"><span>Holder</span><strong>${holderDisplay}</strong></div><div class="row"><span>Blood Group</span><strong>${dlBloodGroup}</strong></div><div class="row"><span>Validity</span><strong>${DEFAULT_VIRTUAL_DL.issueDate} to ${DEFAULT_VIRTUAL_DL.validTill}</strong></div><div class="row"><span>COV Classes</span><strong>${DEFAULT_VIRTUAL_DL.covClasses}</strong></div></div></body></html>`;
+                            const blob = new Blob([html], { type: "text/html;charset=utf-8" });
+                            const url = URL.createObjectURL(blob);
+                            const a = document.createElement("a");
+                            a.href = url;
+                            a.download = `ADRO_Virtual_DL_${DEFAULT_VIRTUAL_DL.dlNumber.replace(/\s+/g, "_")}.html`;
+                            document.body.appendChild(a);
+                            a.click();
+                            document.body.removeChild(a);
+                            URL.revokeObjectURL(url);
+                            if (navigator.clipboard?.writeText) {
+                              navigator.clipboard
+                                .writeText(
+                                  `mParivahan Virtual DL | ${DEFAULT_VIRTUAL_DL.dlNumber} | Holder: ${holderDisplay} | Blood Group: ${dlBloodGroup} | Valid Till: ${DEFAULT_VIRTUAL_DL.validTill}`
+                                )
+                                .catch(() => {});
+                            }
+                            setDigitalShareNotice(
+                              `Digital DL (${DEFAULT_VIRTUAL_DL.dlNumber}) downloaded & copied to share!`
+                            );
+                          }}
+                          className="px-3.5 py-1.5 rounded-lg bg-[#E84A24] hover:bg-[#d13e1b] text-white text-xs font-bold inline-flex items-center gap-1.5 transition"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                          Share / Download Digital DL
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {digitalShareNotice && (
+                    <div className="px-3.5 py-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-semibold text-emerald-800 flex items-center gap-2">
+                      <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                      <span>{digitalShareNotice}</span>
+                    </div>
+                  )}
+
+                  <div className="flex items-center justify-between pt-2">
                     <h3 className="text-base font-bold text-slate-900">Upload documents</h3>
                     <span className="text-xs font-medium text-slate-500">
                       mParivahan Digital Locker
@@ -1308,6 +1733,37 @@ export const MyGarageModal: React.FC<MyGarageModalProps> = ({
                   </div>
                 )}
               </div>
+            </div>
+          </div>
+        )}
+
+        {/* Scannable QR Zoom Dialog */}
+        {qrZoomPayload && (
+          <div className="absolute inset-0 z-30 bg-black/65 flex items-center justify-center p-4">
+            <div className="bg-white rounded-2xl w-full max-w-xs p-5 text-center space-y-3 shadow-2xl">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-extrabold uppercase tracking-wider text-[#143E47]">
+                  mParivahan Official QR
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setQrZoomPayload(null)}
+                  className="w-7 h-7 rounded-full hover:bg-slate-100 flex items-center justify-center"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <div className="inline-block p-3 rounded-2xl border-2 border-slate-200 bg-white">
+                <VirtualQrCode value={qrZoomPayload.value} size={180} />
+              </div>
+              <div>
+                <p className="text-sm font-extrabold text-slate-900">{qrZoomPayload.title}</p>
+                <p className="text-xs text-slate-500 mt-0.5">{qrZoomPayload.subtitle}</p>
+              </div>
+              <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-emerald-100 text-emerald-800 text-xs font-bold">
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                Valid / Active · Scan Ready
+              </span>
             </div>
           </div>
         )}

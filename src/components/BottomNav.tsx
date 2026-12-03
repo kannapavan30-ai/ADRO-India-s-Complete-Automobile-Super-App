@@ -1,5 +1,5 @@
 import React from "react";
-import { Sparkles, CarFront, KeyRound, Newspaper } from "lucide-react";
+import { Sparkles, CarFront, KeyRound, TrendingUp, Newspaper } from "lucide-react";
 import { AppTab, LanguageCode } from "../types/adro";
 import { TRANSLATIONS } from "../data/i18n";
 
@@ -20,6 +20,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({
     { id: "home", label: t.navHome, icon: <Sparkles className="w-5 h-5" /> },
     { id: "new", label: t.navNew, icon: <CarFront className="w-5 h-5" /> },
     { id: "used", label: t.navUsed, icon: <KeyRound className="w-5 h-5" /> },
+    { id: "amv", label: t.navAmv, icon: <TrendingUp className="w-5 h-5" /> },
     { id: "utilities", label: t.navUtilities, icon: <Newspaper className="w-5 h-5" /> },
   ];
 
@@ -28,7 +29,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({
       aria-label="Mobile bottom navigation"
       className="lg:hidden fixed bottom-0 left-0 right-0 z-30 bg-white/95 backdrop-blur-md border-t border-slate-200"
     >
-      <div className="grid grid-cols-4 h-14">
+      <div className="grid grid-cols-5 h-14">
         {tabs.map((tab) => {
           const active = activeTab === tab.id;
           return (

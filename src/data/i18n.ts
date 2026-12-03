@@ -18,6 +18,7 @@ interface TranslationPack {
   navHome: string;
   navNew: string;
   navUsed: string;
+  navAmv: string;
   navUtilities: string;
   sellVehicle: string;
   compareVehicles: string;
@@ -55,6 +56,7 @@ export const TRANSLATIONS: Record<LanguageCode, TranslationPack> = {
     navHome: "Home",
     navNew: "New",
     navUsed: "Used",
+    navAmv: "AMV Price Check",
     navUtilities: "Utilities & News",
     sellVehicle: "Sell Vehicle (Post Free Ad)",
     compareVehicles: "Compare Vehicles",
@@ -90,6 +92,7 @@ export const TRANSLATIONS: Record<LanguageCode, TranslationPack> = {
     navHome: "హోమ్",
     navNew: "కొత్తవి",
     navUsed: "వాడినవి",
+    navAmv: "AMV ధర తనిఖీ",
     navUtilities: "సేవలు & వార్తలు",
     sellVehicle: "వాహనం అమ్మండి (ఉచిత యాడ్)",
     compareVehicles: "వాహనాలను పోల్చండి",
@@ -125,6 +128,7 @@ export const TRANSLATIONS: Record<LanguageCode, TranslationPack> = {
     navHome: "होम",
     navNew: "नए वाहन",
     navUsed: "सेकंड हैंड",
+    navAmv: "AMV मूल्य जांच",
     navUtilities: "सेवाएँ और न्यूज़",
     sellVehicle: "वाहन बेचें (मुफ़्त विज्ञापन)",
     compareVehicles: "वाहनों की तुलना करें",

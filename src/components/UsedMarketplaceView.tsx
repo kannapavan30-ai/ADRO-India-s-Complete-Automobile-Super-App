@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   SlidersHorizontal,
   ChevronDown,
@@ -12,8 +12,6 @@ import {
   X,
   Check,
   Sparkles,
-  CarFront,
-  Bike,
 } from "lucide-react";
 import {
   FilterState,
@@ -23,11 +21,11 @@ import {
   VehicleCategory,
 } from "../types/adro";
 import { TRANSLATIONS } from "../data/i18n";
-import { VehicleImage } from "./BrandMark";
+import { useBodyScrollLock } from "../hooks/useBodyScrollLock";
+import { BrandEmblem, VehicleImage } from "./BrandMark";
 
 interface UsedMarketplaceViewProps {
   category: VehicleCategory;
-  onChangeCategory: (cat: VehicleCategory) => void;
   listings: UsedVehicle[];
   selectedCity: string;
   searchQuery: string;
@@ -56,7 +54,6 @@ const EMPTY_FILTERS: FilterState = {
 
 export const UsedMarketplaceView: React.FC<UsedMarketplaceViewProps> = ({
   category,
-  onChangeCategory,
   listings,
   selectedCity,
   searchQuery,
@@ -73,9 +70,15 @@ export const UsedMarketplaceView: React.FC<UsedMarketplaceViewProps> = ({
   const [sortBy, setSortBy] = useState<SortOption>("relevance");
   const [nearMeOnly, setNearMeOnly] = useState(false);
 
+  useEffect(() => {
+    setFilters(EMPTY_FILTERS);
+  }, [category]);
+
   const [filtersModalOpen, setFiltersModalOpen] = useState(false);
   const [activeFilterPane, setActiveFilterPane] = useState<string>("Recommended Filters");
   const [sortModalOpen, setSortModalOpen] = useState(false);
+
+  useBodyScrollLock(filtersModalOpen || sortModalOpen);
 
   // Per-card image index for carousel arrows
   const [cardImageIdx, setCardImageIdx] = useState<Record<string, number>>({});
@@ -354,39 +357,16 @@ export const UsedMarketplaceView: React.FC<UsedMarketplaceViewProps> = ({
 
   return (
     <div className="max-w-7xl mx-auto px-3 sm:px-6 py-4 sm:py-6 space-y-5 pb-24 lg:pb-12">
-      {/* Top Switcher + Post Free Ad CTA */}
+      {/* Top Header Row + Post Free Ad CTA (Global Master Switch Controlled) */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="inline-flex p-1 bg-slate-200/70 rounded-xl">
-          <button
-            type="button"
-            onClick={() => {
-              onChangeCategory("bike");
-              setFilters(EMPTY_FILTERS);
-            }}
-            className={`px-4 py-2 rounded-lg text-sm font-bold flex items-center gap-2 transition ${
-              category === "bike"
-                ? "bg-white text-slate-900 shadow-sm"
-                : "text-slate-600 hover:text-slate-900"
-            }`}
-          >
-            <Bike className="w-4 h-4 text-[#E84A24]" />
-            {t.usedBikes}
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              onChangeCategory("car");
-              setFilters(EMPTY_FILTERS);
-            }}
-            className={`px-4 py-2 rounded-lg text-sm font-bold flex items-center gap-2 transition ${
-              category === "car"
-                ? "bg-white text-slate-900 shadow-sm"
-                : "text-slate-600 hover:text-slate-900"
-            }`}
-          >
-            <CarFront className="w-4 h-4 text-[#E84A24]" />
-            {t.usedCars}
-          </button>
+        <div>
+          <h1 className="text-lg sm:text-xl font-extrabold text-slate-900 tabular-nums">
+            {filteredAndSorted.length} Used {category === "car" ? "Cars" : "Bikes & Superbikes"} in{" "}
+            {nearMeOnly ? selectedCity : "India"}
+          </h1>
+          <p className="text-xs text-slate-500">
+            Updated 2 Dec 2026 · Verified Adarsh Motors &amp; Direct Owner stock
+          </p>
         </div>
 
         <button
@@ -465,25 +445,12 @@ export const UsedMarketplaceView: React.FC<UsedMarketplaceViewProps> = ({
         >
           Sort <ChevronDown className="w-3.5 h-3.5 text-slate-500" />
         </button>
-      </div>
-
-      {/* Results Count Header matching screenshot */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h1 className="text-lg sm:text-xl font-extrabold text-slate-900 tabular-nums">
-            {filteredAndSorted.length} Used {category === "car" ? "Cars" : "Bikes"} in{" "}
-            {nearMeOnly ? selectedCity : "India"}
-          </h1>
-          <p className="text-xs text-slate-500">
-            Updated 1 Dec 2026 · Verified Adarsh Motors &amp; Direct Owner stock
-          </p>
-        </div>
 
         {activeFilterCount > 0 && (
           <button
             type="button"
             onClick={() => setFilters(EMPTY_FILTERS)}
-            className="text-xs font-semibold text-[#E84A24] hover:underline"
+            className="shrink-0 text-xs font-semibold text-[#E84A24] hover:underline px-2"
           >
             Clear all filters
           </button>
@@ -718,7 +685,10 @@ export const UsedMarketplaceView: React.FC<UsedMarketplaceViewProps> = ({
                               : "border-slate-200 text-slate-800"
                           }`}
                         >
-                          {brand}
+                          <span className="flex items-center gap-2.5">
+                            <BrandEmblem name={brand} size="sm" />
+                            <span>{brand}</span>
+                          </span>
                           {active && <Check className="w-4 h-4" />}
                         </button>
                       );
@@ -865,7 +835,7 @@ export const UsedMarketplaceView: React.FC<UsedMarketplaceViewProps> = ({
                   <div className="space-y-2">
                     {(category === "car"
                       ? ["SUV", "Hatchback", "Sedan"]
-                      : ["Cruiser", "Streetfighter", "Scooter"]
+                      : ["Superbike", "Cruiser", "Commuter", "Streetfighter", "Scooter"]
                     ).map((bt) => {
                       const active = filters.bodyTypes.includes(bt);
                       return (
