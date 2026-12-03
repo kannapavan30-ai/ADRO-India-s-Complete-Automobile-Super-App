@@ -1,6 +1,8 @@
 {
-  "name": "ADRO — India's Complete Automobile Super-App",
-  "description": "Search, buy, sell, compare, and manage new and used cars and bikes across India with daily vehicle services including FASTag recharge, E-Challan pay, RC check, motor insurance, AMV valuation, and live fuel & EV chargers.",
-  "requestFramePermissions": ["geolocation", "microphone"],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+  "name": "Remix Adarsh Motors Elite Showroom 2002",
+  "description": "Luxury automotive web application featuring live Supabase inventory sync, interactive bike showcases, and seamless lead generation for clients.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
 }

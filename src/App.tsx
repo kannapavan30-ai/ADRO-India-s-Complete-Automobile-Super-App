@@ -1,779 +1,864 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from 'react';
+import { CheckCircle2 } from 'lucide-react';
+import type {
+  Accessory,
+  AppView,
+  Bike,
+  Branch,
+  BudgetTierKey,
+  ExploreFilters,
+  HeroSlide,
+  SectionVisibility,
+  ShowroomLegacy,
+  SitePhones,
+} from './types';
 import {
-  AppTab,
-  ChallanRecord,
-  GarageDocument,
-  GarageVehicle,
-  LanguageCode,
-  NewVehicle,
-  OfferRecord,
-  RcReport,
-  UsedVehicle,
-  UtilityServiceId,
-  VehicleCategory,
-} from "./types/adro";
-import { INITIAL_USED_VEHICLES } from "./data/mockCatalog";
+  DEFAULT_HERO_SLIDES,
+  DEFAULT_PRIMARY_BRANCH,
+  DEFAULT_SECTION_VISIBILITY,
+  DEFAULT_SHOWROOM_LEGACY,
+  DEFAULT_SITE_PHONES,
+  SAMPLE_ACCESSORIES,
+  SAMPLE_BIKES,
+} from './data/showroomData';
 import {
-  INITIAL_CHALLANS,
-  createGarageVehicleFromReg,
-  normalizeRegNo,
-} from "./data/vahanMock";
-import { Header } from "./components/Header";
-import { SlideDrawer } from "./components/SlideDrawer";
-import { BottomNav } from "./components/BottomNav";
-import { CityModal } from "./components/CityModal";
-import { UtilityServiceModal } from "./components/DailyServicesGrid";
-import { HomeView } from "./components/HomeView";
-import { NewVehiclesView } from "./components/NewVehiclesView";
-import { UsedMarketplaceView } from "./components/UsedMarketplaceView";
-import { UtilitiesNewsView } from "./components/UtilitiesNewsView";
+  fetchBikeCoverImagesBatched,
+  fetchLiveAccessoriesFromSupabase,
+  fetchLiveBikesFromSupabase,
+  fetchLiveBranchesFromSupabase,
+  fetchLiveSiteSettingsFromSupabase,
+  fetchShowroomLegacyFromSupabase,
+  supabase,
+} from './lib/supabase';
+import { getBikeSectionKey, openExternalUrl, openWhatsApp } from './lib/helpers';
 import {
-  NewVehicleDetailModal,
-  UsedVehicleDetailModal,
-} from "./components/VehicleDetailModal";
-import { SellVehicleModal } from "./components/SellVehicleModal";
-import { MyGarageModal } from "./components/MyGarageModal";
-import {
-  CompareModal,
-  EmiCalculatorModal,
-  FeedbackModal,
-  MakeOfferModal,
-  OffersModal,
-  PartnerAdminModal,
-  RsaModal,
-  SellerDetailsModal,
-  WishlistModal,
-} from "./components/ActionModals";
+  loadPartsCart,
+  mapAccessoryToStorePart,
+  savePartsCart,
+  storePartToCartItem,
+  type CartItem,
+  type StorePartItem,
+} from './lib/partsCatalog';
+import { Navbar } from './components/Navbar';
+import { HomeView } from './components/HomeView';
+import { ExploreView } from './components/ExploreView';
+import { SellView } from './components/SellView';
+import { LoansView } from './components/LoansAndChallanViews';
+import { ServiceHubSection } from './components/ServiceHubSection';
+import { AccessoriesSection } from './components/AccessoriesSection';
+import { LegacyAndBranchesSection } from './components/LegacyAndBranchesSection';
+import { Footer } from './components/Footer';
+import { SearchOverlay } from './components/SearchOverlay';
+import { FilterDrawerModal } from './components/FilterDrawerModal';
+import { BikeDetailModal } from './components/BikeDetailModal';
+import { CompareModal } from './components/CompareModal';
+import { AccessoryDetailModal } from './components/AccessoryDetailModal';
+import { CartDrawerModal } from './components/CartDrawerModal';
+import { LightboxModal } from './components/LightboxModal';
+import { FinanceModal } from './components/FinanceModal';
+import { SellModal } from './components/SellModal';
+import { ServiceModal } from './components/ServiceModal';
+import { TestRideModal } from './components/TestRideModal';
+import { GarageModal } from './components/GarageModal';
+import { AdminModal } from './components/AdminModal';
+
+const INITIAL_FILTERS: ExploreFilters = {
+  query: '',
+  bikeType: 'all',
+  budget: 'all',
+  brands: [],
+  engineCcRanges: [],
+  years: [],
+  kmRanges: [],
+  owners: [],
+  rtos: [],
+  sortBy: 'featured',
+};
+
+const WISHLIST_STORAGE_KEY = 'adarsh_motors_wishlist_v1';
+const RECENT_SEARCH_STORAGE_KEY = 'adarsh_motors_recent_searches_v1';
 
 export default function App() {
-  const [activeTab, setActiveTab] = useState<AppTab>("home");
-  const [language, setLanguage] = useState<LanguageCode>("en");
-  const [selectedCity, setSelectedCity] = useState<string>("Medak District");
-  const [homeCategory, setHomeCategory] = useState<VehicleCategory>("car");
-  const [newCategory, setNewCategory] = useState<VehicleCategory>("car");
-  const [usedCategory, setUsedCategory] = useState<VehicleCategory>("car");
+  // Core Live Data
+  const [bikes, setBikes] = useState<Bike[]>(SAMPLE_BIKES);
+  const [accessories, setAccessories] = useState<Accessory[]>(SAMPLE_ACCESSORIES);
+  const [branches, setBranches] = useState<Branch[]>([DEFAULT_PRIMARY_BRANCH]);
+  const [activeBranchIdx, setActiveBranchIdx] = useState(0);
+  const [heroSlides, setHeroSlides] = useState<HeroSlide[]>(DEFAULT_HERO_SLIDES);
+  const [sitePhones, setSitePhones] = useState<SitePhones>(DEFAULT_SITE_PHONES);
+  const [visibility, setVisibility] = useState<SectionVisibility>(DEFAULT_SECTION_VISIBILITY);
+  const [legacy, setLegacy] = useState<ShowroomLegacy>(DEFAULT_SHOWROOM_LEGACY);
+  const [adminLeadCount, setAdminLeadCount] = useState(0);
 
-  const [searchQuery, setSearchQuery] = useState("");
-  const [isListening, setIsListening] = useState(false);
-
-  // Navigation & Drawer/Modal States
-  const [drawerOpen, setDrawerOpen] = useState(false);
-  const [cityModalOpen, setCityModalOpen] = useState(false);
-  const [activeService, setActiveService] = useState<UtilityServiceId | null>(null);
-  const [serviceInitialReg, setServiceInitialReg] = useState<string | undefined>(undefined);
-  const [serviceInsCategory, setServiceInsCategory] = useState<VehicleCategory | undefined>(
-    undefined
-  );
-
-  const [sellModalOpen, setSellModalOpen] = useState(false);
-  const [sellPrefill, setSellPrefill] = useState<{
-    category: VehicleCategory;
-    brand: string;
-    model: string;
-    year: number;
-    kms: number;
-    suggestedPrice: number;
-  } | null>(null);
-
-  const [compareState, setCompareState] = useState<{
-    open: boolean;
-    leftId?: string;
-    rightId?: string;
-  }>({ open: false });
-  const [emiState, setEmiState] = useState<{ open: boolean; price?: number }>({
-    open: false,
-  });
-  const [rsaOpen, setRsaOpen] = useState(false);
-  const [offersOpen, setOffersOpen] = useState(false);
-  const [wishlistOpen, setWishlistOpen] = useState(false);
-  const [garageOpen, setGarageOpen] = useState(false);
-  const [partnerOpen, setPartnerOpen] = useState(false);
-  const [feedbackMode, setFeedbackMode] = useState<
-    "share" | "feedback" | "rate" | null
-  >(null);
-
-  // External New-Vehicle Filters from Home Discovery
-  const [newBrandFilter, setNewBrandFilter] = useState<string | null>(null);
-  const [newMaxLakhs, setNewMaxLakhs] = useState<number | null>(null);
-
-  // Detail & Transaction Modals
-  const [selectedUsedVehicle, setSelectedUsedVehicle] = useState<UsedVehicle | null>(null);
-  const [selectedNewVehicle, setSelectedNewVehicle] = useState<NewVehicle | null>(null);
-  const [offerVehicle, setOfferVehicle] = useState<UsedVehicle | null>(null);
-  const [sellerVehicle, setSellerVehicle] = useState<UsedVehicle | null>(null);
-
-  // Persistent User State
-  const [listings, setListings] = useState<UsedVehicle[]>(() => {
-    try {
-      const saved = localStorage.getItem("adro_custom_listings");
-      if (saved) {
-        const parsed = JSON.parse(saved) as UsedVehicle[];
-        return [...parsed, ...INITIAL_USED_VEHICLES];
-      }
-    } catch {
-      // ignore storage errors
-    }
-    return INITIAL_USED_VEHICLES;
-  });
-
+  // Spinny Multi-View Navigation & Persistent Discovery State
+  const [activeView, setActiveView] = useState<AppView>('home');
+  const [filters, setFilters] = useState<ExploreFilters>(INITIAL_FILTERS);
+  const [accCategory, setAccCategory] = useState('all');
   const [wishlistIds, setWishlistIds] = useState<string[]>(() => {
     try {
-      const saved = localStorage.getItem("adro_wishlist");
-      return saved ? JSON.parse(saved) : ["used-car-owner-1"];
+      const saved = localStorage.getItem(WISHLIST_STORAGE_KEY);
+      return saved ? JSON.parse(saved) : [];
     } catch {
-      return ["used-car-owner-1"];
+      return [];
     }
   });
-
-  const [offers, setOffers] = useState<OfferRecord[]>([]);
-  const [userLoggedIn, setUserLoggedIn] = useState(false);
-  const [userName, setUserName] = useState("Prashanth Reddy");
-
-  // My Garage 5-Tab Wallet State (Pre-populated with TS13EH4248 & TS15EX4499)
-  const [garageVehicles, setGarageVehicles] = useState<GarageVehicle[]>(() => {
+  const [wishlistOnly, setWishlistOnly] = useState(false);
+  const [recentSearches, setRecentSearches] = useState<string[]>(() => {
     try {
-      const saved = localStorage.getItem("adro_garage_vehicles_v2");
-      if (saved) {
-        const parsed = JSON.parse(saved) as GarageVehicle[];
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-      }
+      const saved = localStorage.getItem(RECENT_SEARCH_STORAGE_KEY);
+      return saved ? JSON.parse(saved) : ['Kawasaki Z900', 'BMW S1000RR'];
     } catch {
-      // ignore
+      return ['Kawasaki Z900', 'BMW S1000RR'];
     }
-    return [
-      createGarageVehicleFromReg("TS13EH4248"),
-      createGarageVehicleFromReg("TS15EX4499"),
-    ];
   });
-  const [activeGarageVehicleId, setActiveGarageVehicleId] = useState<string | null>(
-    garageVehicles[0]?.id || null
-  );
 
-  // Recent RC Searches for "Add from recent searches"
-  const [recentRcSearches, setRecentRcSearches] = useState<
-    { regNo: string; title: string; category: VehicleCategory }[]
-  >([
-    { regNo: "TS07JC3304", title: "Mahindra XUV500", category: "car" },
-    { regNo: "UP14BU5989", title: "Mahindra XUV500", category: "car" },
-    { regNo: "TS13EH4248", title: "Honda Activa 3G", category: "bike" },
-  ]);
+  const [compareIds, setCompareIds] = useState<string[]>([]);
+  const [compareOpen, setCompareOpen] = useState(false);
+  const [cartItems, setCartItems] = useState<CartItem[]>(() => loadPartsCart());
+  const [cartOpen, setCartOpen] = useState(false);
 
-  // Shared E-Challan Records (synced across My Garage Alerts & Pay E-Challan Desk)
-  const [challans, setChallans] = useState<ChallanRecord[]>(INITIAL_CHALLANS);
+  // Overlays & Modals State
+  const [searchOverlayOpen, setSearchOverlayOpen] = useState(false);
+  const [filterDrawerState, setFilterDrawerState] = useState<{ open: boolean; tab?: string }>({
+    open: false,
+    tab: 'brands',
+  });
+  const [selectedBike, setSelectedBike] = useState<Bike | null>(null);
+  const [selectedAccessory, setSelectedAccessory] = useState<Accessory | null>(null);
+  const [lightbox, setLightbox] = useState<{
+    open: boolean;
+    images: string[];
+    startIndex: number;
+    title: string;
+  }>({ open: false, images: [], startIndex: 0, title: '' });
+
+  const [financeModal, setFinanceModal] = useState<{
+    open: boolean;
+    prefill?: { bikeName?: string; bikePrice?: string; loanAmount?: string; tenure?: string };
+  }>({ open: false });
+
+  const [sellModal, setSellModal] = useState<{
+    open: boolean;
+    prefill?: {
+      bikeModel?: string;
+      year?: string;
+      km?: string;
+      expectedPrice?: string;
+      notes?: string;
+    };
+  }>({ open: false });
+
+  const [serviceModal, setServiceModal] = useState<{
+    open: boolean;
+    prefillBike?: string;
+    prefillPackage?: string;
+  }>({ open: false });
+
+  const [testRideModal, setTestRideModal] = useState<{ open: boolean; bikeName: string }>({
+    open: false,
+    bikeName: '',
+  });
+
+  const [garageOpen, setGarageOpen] = useState(false);
+  const [adminOpen, setAdminOpen] = useState(false);
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
+
+  const showToast = useCallback((msg: string) => {
+    setToastMsg(msg);
+  }, []);
+
+  useEffect(() => {
+    if (!toastMsg) return;
+    const t = setTimeout(() => setToastMsg(null), 3500);
+    return () => clearTimeout(t);
+  }, [toastMsg]);
 
   useEffect(() => {
     try {
-      localStorage.setItem("adro_wishlist", JSON.stringify(wishlistIds));
+      localStorage.setItem(WISHLIST_STORAGE_KEY, JSON.stringify(wishlistIds));
     } catch {
-      // ignore
+      // Ignore storage errors
     }
   }, [wishlistIds]);
 
   useEffect(() => {
     try {
-      localStorage.setItem("adro_garage_vehicles_v2", JSON.stringify(garageVehicles));
+      localStorage.setItem(RECENT_SEARCH_STORAGE_KEY, JSON.stringify(recentSearches));
     } catch {
-      // ignore
+      // Ignore storage errors
     }
-  }, [garageVehicles]);
+  }, [recentSearches]);
 
-  const toggleWishlist = (id: string) => {
-    setWishlistIds((prev) =>
-      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
-    );
-  };
+  useEffect(() => {
+    savePartsCart(cartItems);
+  }, [cartItems]);
 
-  const handleNavigateTab = (tab: AppTab, category?: VehicleCategory) => {
-    setActiveTab(tab);
-    if (category) {
-      if (tab === "new") setNewCategory(category);
-      if (tab === "used") setUsedCategory(category);
-      if (tab === "home") setHomeCategory(category);
-    }
-    window.scrollTo({ top: 0, behavior: "smooth" });
-  };
+  const isAnyOverlayOpen = Boolean(
+    selectedBike ||
+      compareOpen ||
+      cartOpen ||
+      searchOverlayOpen ||
+      filterDrawerState.open ||
+      selectedAccessory ||
+      lightbox.open ||
+      financeModal.open ||
+      sellModal.open ||
+      serviceModal.open ||
+      testRideModal.open ||
+      garageOpen ||
+      adminOpen
+  );
 
-  const handleOpenService = (
-    service: UtilityServiceId,
-    regNo?: string,
-    insCat?: VehicleCategory
-  ) => {
-    setServiceInitialReg(regNo);
-    setServiceInsCategory(insCat);
-    setActiveService(service);
-  };
+  useEffect(() => {
+    if (!isAnyOverlayOpen) return;
+    const scrollY = window.scrollY;
+    const html = document.documentElement;
+    const body = document.body;
 
-  const handleSearchSubmit = (q: string) => {
-    const clean = q.trim().toLowerCase();
-    if (!clean) return;
-    if (clean.includes("fastag")) {
-      handleOpenService("fastag");
-      return;
-    }
-    if (clean.includes("challan") || clean.includes("fine")) {
-      handleOpenService("challan");
-      return;
-    }
-    if (clean.includes("rc") || clean.includes("vahan") || /^[a-z]{2}\d{2}/.test(clean)) {
-      handleOpenService("rc_check", q.trim().toUpperCase());
-      return;
-    }
-    if (clean.includes("insur")) {
-      handleOpenService("insurance");
-      return;
-    }
-    if (clean.includes("fuel") || clean.includes("petrol") || clean.includes("ev")) {
-      handleOpenService("fuel_ev");
-      return;
-    }
-    if (
-      clean.includes("bike") ||
-      clean.includes("enfield") ||
-      clean.includes("pulsar") ||
-      clean.includes("ktm") ||
-      clean.includes("ather") ||
-      clean.includes("ola") ||
-      clean.includes("scooter")
-    ) {
-      setUsedCategory("bike");
-      setActiveTab("used");
-      return;
-    }
-    setActiveTab("used");
-  };
+    const prevHtmlOverflow = html.style.overflow;
+    const prevBodyOverflow = body.style.overflow;
+    const prevBodyPosition = body.style.position;
+    const prevBodyTop = body.style.top;
+    const prevBodyWidth = body.style.width;
+    const prevOverscroll = body.style.overscrollBehavior;
 
-  const handleVoiceSearch = () => {
-    interface SpeechRecognitionWindow extends Window {
-      SpeechRecognition?: new () => {
-        lang: string;
-        start: () => void;
-        onresult: (event: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void;
-        onerror: () => void;
-        onend: () => void;
-      };
-      webkitSpeechRecognition?: new () => {
-        lang: string;
-        start: () => void;
-        onresult: (event: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void;
-        onerror: () => void;
-        onend: () => void;
-      };
-    }
-    const w = window as SpeechRecognitionWindow;
-    const SpeechRec = w.SpeechRecognition || w.webkitSpeechRecognition;
+    html.style.overflow = 'hidden';
+    body.style.overflow = 'hidden';
+    body.style.position = 'fixed';
+    body.style.top = `-${scrollY}px`;
+    body.style.width = '100%';
+    body.style.overscrollBehavior = 'none';
 
-    if (!SpeechRec) {
-      setIsListening(true);
-      setTimeout(() => {
-        setIsListening(false);
-        const sample = "Tata Nexon";
-        setSearchQuery(sample);
-        handleSearchSubmit(sample);
-      }, 900);
-      return;
-    }
+    return () => {
+      html.style.overflow = prevHtmlOverflow;
+      body.style.overflow = prevBodyOverflow;
+      body.style.position = prevBodyPosition;
+      body.style.top = prevBodyTop;
+      body.style.width = prevBodyWidth;
+      body.style.overscrollBehavior = prevOverscroll;
+      window.scrollTo(0, scrollY);
+    };
+  }, [isAnyOverlayOpen]);
 
-    try {
-      const rec = new SpeechRec();
-      rec.lang = "en-IN";
-      setIsListening(true);
-      rec.onresult = (event) => {
-        const transcript = event.results[0]?.[0]?.transcript || "";
-        if (transcript) {
-          setSearchQuery(transcript);
-          handleSearchSubmit(transcript);
-        }
-      };
-      rec.onerror = () => setIsListening(false);
-      rec.onend = () => setIsListening(false);
-      rec.start();
-    } catch {
-      setIsListening(false);
-    }
-  };
+  const changeView = useCallback((nextView: AppView) => {
+    setActiveView(nextView);
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  }, []);
 
-  const handlePublishListing = (newListing: UsedVehicle) => {
-    setListings((prev) => {
-      const updated = [newListing, ...prev];
-      try {
-        const customOnly = updated.filter((item) => item.id.startsWith("user-ad-"));
-        localStorage.setItem("adro_custom_listings", JSON.stringify(customOnly));
-      } catch {
-        // ignore
-      }
-      return updated;
+  useEffect(() => {
+    const id = requestAnimationFrame(() => {
+      window.scrollTo({ top: 0, behavior: 'auto' });
     });
-    setUsedCategory(newListing.category);
-    setActiveTab("used");
-  };
+    return () => cancelAnimationFrame(id);
+  }, [activeView]);
 
-  const handleToggleAssured = (id: string) => {
-    setListings((prev) =>
-      prev.map((item) => {
-        if (item.id !== id) return item;
-        const becomingAssured = item.sellerType !== "ADRO Assured";
-        return {
-          ...item,
-          sellerType: becomingAssured ? "ADRO Assured" : "Verified Dealer",
-          dealerName: becomingAssured ? "Adarsh Motors" : item.dealerName,
-          isFeatured: true,
-        };
-      })
-    );
-  };
+  const syncAllFromSupabase = useCallback(async () => {
+    const [bikeResult, liveBranches, liveSettings, liveLegacy, leadsCountRes] = await Promise.all([
+      fetchLiveBikesFromSupabase(),
+      fetchLiveBranchesFromSupabase(),
+      fetchLiveSiteSettingsFromSupabase(),
+      fetchShowroomLegacyFromSupabase(),
+      supabase.from('leads').select('*', { count: 'exact', head: true }),
+    ]);
 
-  // Garage Wallet Handlers
-  const handleAddVehicleToGarage = (rawReg: string) => {
-    const clean = normalizeRegNo(rawReg);
-    if (!clean) return;
-    const existing = garageVehicles.find((g) => normalizeRegNo(g.regNo) === clean);
-    if (existing) {
-      setActiveGarageVehicleId(existing.id);
-      return;
+    setBikes(bikeResult.bikes);
+    setBranches(liveBranches);
+    setSitePhones(liveSettings.phones);
+    setVisibility(liveSettings.visibility);
+    setHeroSlides(liveSettings.heroSlides);
+    setLegacy(liveLegacy);
+    if (typeof leadsCountRes.count === 'number') setAdminLeadCount(leadsCountRes.count);
+
+    const liveAcc = await fetchLiveAccessoriesFromSupabase(bikeResult.extraAccessories);
+    setAccessories(liveAcc);
+
+    if (bikeResult.imageIdsToFetch.length > 0) {
+      fetchBikeCoverImagesBatched(bikeResult.imageIdsToFetch, (updates) => {
+        setBikes((prev) =>
+          prev.map((b) =>
+            updates[b.id] ? { ...b, image_url: updates[b.id], _imgLoaded: true } : b
+          )
+        );
+      });
     }
-    const created = createGarageVehicleFromReg(clean);
-    setGarageVehicles((prev) => [created, ...prev]);
-    setActiveGarageVehicleId(created.id);
+  }, []);
+
+  useEffect(() => {
+    syncAllFromSupabase();
+
+    // Parse URL Deep Links (?bike=, ?accessory=, ?section=, ?form=, ?category=, ?brand=)
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const cat = params.get('category') || params.get('cat');
+      const brand = params.get('brand');
+      const form = (params.get('form') || params.get('modal') || '').toLowerCase();
+      const section = (params.get('section') || '').toLowerCase();
+
+      if (cat || brand) {
+        setFilters((prev) => ({
+          ...prev,
+          bikeType: cat || prev.bikeType,
+          brands: brand ? [brand] : prev.brands,
+        }));
+        setActiveView('explore');
+      }
+
+      if (form === 'service') setServiceModal({ open: true });
+      else if (form === 'sell') setSellModal({ open: true });
+      else if (form === 'finance' || form === 'loan') setFinanceModal({ open: true });
+      else if (form === 'testride') {
+        setTestRideModal({ open: true, bikeName: params.get('bike') || 'Superbike Model' });
+      } else if (form === 'garage') setGarageOpen(true);
+      else if (section === 'sell') setActiveView('sell');
+      else if (section === 'finance' || section === 'loans') setActiveView('loans');
+      else if (section === 'service') setActiveView('service');
+      else if (section === 'accessories') setActiveView('accessories');
+      else if (section === 'collection' || section === 'explore') setActiveView('explore');
+    } catch {
+      // Ignore malformed query
+    }
+
+    // Supabase Realtime Subscription
+    const channel = supabase
+      .channel('adarsh-live-sync')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'bikes' }, () => {
+        syncAllFromSupabase();
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'accessories' }, () => {
+        syncAllFromSupabase();
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'branches' }, () => {
+        syncAllFromSupabase();
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'site_settings' }, () => {
+        syncAllFromSupabase();
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'showroom_legacy' }, () => {
+        syncAllFromSupabase();
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'leads' }, () => {
+        supabase
+          .from('leads')
+          .select('*', { count: 'exact', head: true })
+          .then((res) => {
+            if (typeof res.count === 'number') setAdminLeadCount(res.count);
+          });
+      })
+      .subscribe();
+
+    const handleFocus = () => {
+      syncAllFromSupabase();
+    };
+    window.addEventListener('focus', handleFocus);
+
+    return () => {
+      window.removeEventListener('focus', handleFocus);
+      supabase.removeChannel(channel);
+    };
+  }, [syncAllFromSupabase]);
+
+  // Handle ?bike= & ?accessory= deep links once live data arrives
+  useEffect(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const bikeParam = params.get('bike');
+      const accParam = params.get('accessory') || params.get('acc');
+      if (bikeParam && !selectedBike) {
+        const match = bikes.find(
+          (b) => b.id === bikeParam || b.name.toLowerCase() === bikeParam.toLowerCase()
+        );
+        if (match) setSelectedBike(match);
+      }
+      if (accParam && !selectedAccessory) {
+        const match = accessories.find(
+          (a) => a.id === accParam || a.name.toLowerCase() === accParam.toLowerCase()
+        );
+        if (match) setSelectedAccessory(match);
+      }
+    } catch {
+      // Ignore
+    }
+  }, [bikes, accessories, selectedBike, selectedAccessory]);
+
+  const executeSlideAction = (action: string) => {
+    const act = action.trim();
+    const lower = act.toLowerCase();
+    if (lower === 'collection' || lower === 'inventory' || lower === '#collection') {
+      changeView('explore');
+    } else if (lower === 'finance' || lower === 'loan' || lower === '#finance') {
+      changeView('loans');
+    } else if (lower === 'sell' || lower === '#sell') {
+      changeView('sell');
+    } else if (lower === 'service' || lower === '#service') {
+      changeView('service');
+    } else if (lower === 'legacy' || lower === '#legacy' || lower === 'showroom' || lower === '#showroom') {
+      document.getElementById('showroom')?.scrollIntoView({ behavior: 'smooth' });
+    } else if (lower.startsWith('whatsapp:')) {
+      const parts = act.substring(9).split(':');
+      if (parts.length >= 2) {
+        openWhatsApp(parts.slice(1).join(':'), sitePhones, parts[0] as keyof SitePhones['sections']);
+      } else {
+        openWhatsApp(act.substring(9), sitePhones);
+      }
+    } else if (/^https?:\/\//i.test(act)) {
+      openExternalUrl(act);
+    }
   };
 
-  const handleRemoveGarageVehicle = (id: string) => {
-    setGarageVehicles((prev) => {
-      const next = prev.filter((v) => v.id !== id);
-      if (activeGarageVehicleId === id) {
-        setActiveGarageVehicleId(next[0]?.id || null);
-      }
+  const handleShareLink = (title: string, url: string, toastText: string) => {
+    if (navigator.share) {
+      navigator.share({ title, url }).catch(() => {
+        navigator.clipboard?.writeText(url);
+        showToast(toastText);
+      });
+    } else {
+      navigator.clipboard?.writeText(url);
+      showToast(toastText);
+    }
+  };
+
+  const toggleWishlist = (bikeId: string) => {
+    setWishlistIds((prev) => {
+      const exists = prev.includes(bikeId);
+      const next = exists ? prev.filter((id) => id !== bikeId) : [bikeId, ...prev];
+      showToast(exists ? 'Removed from shortlist' : 'Saved to your shortlist');
       return next;
     });
   };
 
-  const handleVerifyGarageOwnership = (id: string) => {
-    setGarageVehicles((prev) =>
-      prev.map((v) => (v.id === id ? { ...v, ownershipVerified: true } : v))
-    );
+  const toggleCompare = (bikeId: string) => {
+    setCompareIds((prev) => {
+      if (prev.includes(bikeId)) return prev.filter((id) => id !== bikeId);
+      if (prev.length >= 3) {
+        showToast('Compare up to 3 motorcycles side by side.');
+        return prev;
+      }
+      return [...prev, bikeId];
+    });
   };
 
-  const handleUpdateGaragePolicy = (
-    id: string,
-    patch: {
-      insuranceIssuer: string;
-      insuranceType: string;
-      insuranceExpiry: string;
-      policyNumber: string;
+  const handleApplySearchQuery = (q: string) => {
+    const clean = q.trim();
+    if (clean) {
+      setRecentSearches((prev) => [clean, ...prev.filter((t) => t !== clean)].slice(0, 5));
     }
-  ) => {
-    setGarageVehicles((prev) =>
-      prev.map((v) =>
-        v.id === id
-          ? {
-              ...v,
-              rcReport: {
-                ...v.rcReport,
-                ...patch,
-                insuranceStatus: "Active",
-              },
-            }
-          : v
-      )
-    );
+    setFilters({ ...INITIAL_FILTERS, query: clean });
+    setWishlistOnly(false);
+    changeView('explore');
   };
 
-  const handleUpdateGaragePucc = (
-    id: string,
-    patch: { puccNumber: string; puccValidTill: string }
-  ) => {
-    setGarageVehicles((prev) =>
-      prev.map((v) =>
-        v.id === id
-          ? {
-              ...v,
-              rcReport: {
-                ...v.rcReport,
-                puccNumber: patch.puccNumber,
-                puccValidTill: patch.puccValidTill,
-                puccStatus: "Active",
-              },
-            }
-          : v
-      )
-    );
+  const handleApplyBudgetFromSearch = (budget: BudgetTierKey) => {
+    setFilters({ ...INITIAL_FILTERS, budget });
+    setWishlistOnly(false);
+    changeView('explore');
   };
 
-  const handleAddGarageDocument = (vehicleId: string, doc: GarageDocument) => {
-    setGarageVehicles((prev) =>
-      prev.map((v) =>
-        v.id === vehicleId
-          ? {
-              ...v,
-              documents: [doc, ...v.documents.filter((d) => d.type !== doc.type)],
-              rcReport:
-                doc.type === "puc"
-                  ? {
-                      ...v.rcReport,
-                      puccStatus: "Active",
-                      puccNumber:
-                        v.rcReport.puccNumber === "-"
-                          ? "PUCC-UPLOADED"
-                          : v.rcReport.puccNumber,
-                      puccValidTill:
-                        v.rcReport.puccValidTill === "-- -- ----"
-                          ? "18 Dec 2027"
-                          : v.rcReport.puccValidTill,
-                    }
-                  : v.rcReport,
-            }
-          : v
-      )
-    );
-  };
-
-  const handleRemoveGarageDocument = (vehicleId: string, docId: string) => {
-    setGarageVehicles((prev) =>
-      prev.map((v) =>
-        v.id === vehicleId
-          ? { ...v, documents: v.documents.filter((d) => d.id !== docId) }
-          : v
-      )
-    );
-  };
-
-  const handlePayChallans = (challanIds: string[]) => {
-    const paidDate = new Date().toLocaleDateString("en-IN", {
-      day: "2-digit",
-      month: "short",
-      year: "numeric",
+  const handleExploreWithFilter = (opts: {
+    budget?: BudgetTierKey;
+    bikeType?: string;
+    brand?: string;
+    query?: string;
+    kmRanges?: string[];
+    owners?: string[];
+    sortBy?: ExploreFilters['sortBy'];
+  }) => {
+    setFilters({
+      ...INITIAL_FILTERS,
+      budget: opts.budget ?? 'all',
+      bikeType: opts.bikeType ?? 'all',
+      brands: opts.brand ? [opts.brand] : [],
+      query: opts.query ?? '',
+      kmRanges: opts.kmRanges ?? [],
+      owners: opts.owners ?? [],
+      sortBy: opts.sortBy ?? 'featured',
     });
-    const ref = `BBPS-${Math.floor(10000000 + Math.random() * 90000000)}`;
-    setChallans((prev) =>
-      prev.map((c) =>
-        challanIds.includes(c.id)
-          ? { ...c, status: "paid", paidAt: paidDate, bbpsRef: ref }
-          : c
-      )
+    setWishlistOnly(false);
+    changeView('explore');
+  };
+
+  const handleReserveBike = (bike: Bike) => {
+    const msg = `Hello Adarsh Motors Concierge, I want to BOOK NOW (100% Refundable Hold) for ${bike.year} ${bike.name} (${bike.price}). Please share the refundable booking link & delivery schedule.`;
+    openWhatsApp(msg, sitePhones, getBikeSectionKey(bike));
+    showToast(`Priority Hold initiated for ${bike.name}. Opening WhatsApp Concierge...`);
+  };
+
+  const handleAddPartToCart = useCallback(
+    (part: StorePartItem) => {
+      setCartItems((prev) => {
+        const idx = prev.findIndex((c) => c.id === part.id);
+        if (idx >= 0) {
+          return prev.map((c, i) => (i === idx ? { ...c, quantity: c.quantity + 1 } : c));
+        }
+        return [storePartToCartItem(part, 1), ...prev];
+      });
+      showToast(`Added ${part.name} to Parts Cart`);
+    },
+    [showToast]
+  );
+
+  const handleAddAllPartsToCart = useCallback(
+    (parts: StorePartItem[]) => {
+      setCartItems((prev) => {
+        const next = [...prev];
+        parts.forEach((part) => {
+          const idx = next.findIndex((c) => c.id === part.id);
+          if (idx >= 0) {
+            next[idx] = { ...next[idx], quantity: next[idx].quantity + 1 };
+          } else {
+            next.unshift(storePartToCartItem(part, 1));
+          }
+        });
+        return next;
+      });
+      showToast(`Added ${parts.length} Service Kit items to Cart`);
+    },
+    [showToast]
+  );
+
+  const handleUpdateCartQty = useCallback((id: string, delta: number) => {
+    setCartItems((prev) =>
+      prev
+        .map((c) => (c.id === id ? { ...c, quantity: c.quantity + delta } : c))
+        .filter((c) => c.quantity > 0)
     );
-  };
+  }, []);
 
-  const handleRecordRcSearch = (report: RcReport) => {
-    setRecentRcSearches((prev) => {
-      const filtered = prev.filter((item) => item.regNo !== report.regNo);
-      return [
-        {
-          regNo: report.regNo,
-          title: `${report.brand} ${report.model}`,
-          category: report.category,
-        },
-        ...filtered,
-      ].slice(0, 6);
-    });
-  };
+  const handleRemoveCartItem = useCallback((id: string) => {
+    setCartItems((prev) => prev.filter((c) => c.id !== id));
+  }, []);
 
-  const wishlistItems = listings.filter((l) => wishlistIds.includes(l.id));
-  const similarUsed = selectedUsedVehicle
-    ? listings.filter(
-        (l) =>
-          l.id !== selectedUsedVehicle.id &&
-          l.category === selectedUsedVehicle.category
-      )
-    : [];
+  const handleClearCart = useCallback(() => {
+    setCartItems([]);
+    showToast('Parts cart cleared');
+  }, [showToast]);
+
+  const compareBikes = bikes.filter((b) => compareIds.includes(b.id));
+  const cartTotalUnits = cartItems.reduce((sum, c) => sum + c.quantity, 0);
+  const activeBranch = branches[activeBranchIdx] || branches[0];
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#F7F8FA] text-[#111827]">
-      <Header
-        activeTab={activeTab}
-        onSelectTab={(tab) => handleNavigateTab(tab)}
-        onOpenDrawer={() => setDrawerOpen(true)}
-        selectedCity={selectedCity}
-        onOpenCityModal={() => setCityModalOpen(true)}
+    <div className="min-h-screen flex flex-col bg-[#F8FAFC] text-[#0F172A]">
+      <Navbar
+        activeView={activeView}
+        onChangeView={(v) => {
+          setWishlistOnly(false);
+          changeView(v);
+        }}
+        branches={branches}
+        activeBranchIdx={activeBranchIdx}
+        onSelectBranch={setActiveBranchIdx}
+        sitePhones={sitePhones}
         wishlistCount={wishlistIds.length}
-        onOpenWishlist={() => setWishlistOpen(true)}
-        userLoggedIn={userLoggedIn}
-        userInitial={userName[0]?.toUpperCase() || "P"}
+        compareCount={compareIds.length}
+        cartCount={cartTotalUnits}
+        onOpenWishlist={() => {
+          setWishlistOnly(true);
+          changeView('explore');
+        }}
+        onOpenCompare={() => setCompareOpen(true)}
+        onOpenCart={() => setCartOpen(true)}
+        onOpenSearch={() => setSearchOverlayOpen(true)}
         onOpenGarage={() => setGarageOpen(true)}
-        searchQuery={searchQuery}
-        onSearchChange={setSearchQuery}
-        onSearchSubmit={handleSearchSubmit}
-        onVoiceSearch={handleVoiceSearch}
-        isListening={isListening}
-        language={language}
       />
 
       <main className="flex-1">
-        {activeTab === "home" && (
-          <HomeView
-            language={language}
-            selectedCity={selectedCity}
-            homeCategory={homeCategory}
-            onChangeHomeCategory={setHomeCategory}
-            onSelectService={(svc) => handleOpenService(svc)}
-            onNavigateTab={handleNavigateTab}
-            onOpenNewVehicle={(v) => setSelectedNewVehicle(v)}
-            onOpenOffers={() => setOffersOpen(true)}
-            onOpenCompare={(leftId, rightId) =>
-              setCompareState({ open: true, leftId, rightId })
-            }
-            onOpenBrandFilter={(brand, cat) => {
-              setNewBrandFilter(brand);
-              setNewMaxLakhs(null);
-              handleNavigateTab("new", cat);
-            }}
-            onOpenBudgetFilter={(maxLakhs, cat) => {
-              setNewMaxLakhs(maxLakhs);
-              setNewBrandFilter(null);
-              handleNavigateTab("new", cat);
-            }}
-            onOpenSellModal={() => {
-              setSellPrefill(null);
-              setSellModalOpen(true);
-            }}
-          />
+        {activeView === 'home' && (
+          <>
+            <HomeView
+              bikes={bikes}
+              branches={branches}
+              activeBranchIdx={activeBranchIdx}
+              heroSlides={heroSlides}
+              wishlistIds={wishlistIds}
+              onToggleWishlist={toggleWishlist}
+              onOpenSearch={() => setSearchOverlayOpen(true)}
+              onSelectBike={(b) => setSelectedBike(b)}
+              onExploreWithFilter={handleExploreWithFilter}
+              onChangeView={changeView}
+              onExecuteSlideAction={executeSlideAction}
+              sitePhones={sitePhones}
+              legacy={legacy}
+              showLegacyHero={visibility.legacy}
+            />
+            <LegacyAndBranchesSection
+              branches={branches}
+              activeBranchIdx={activeBranchIdx}
+              onSelectBranch={setActiveBranchIdx}
+              visibility={visibility}
+              sitePhones={sitePhones}
+              onShowToast={showToast}
+              legacy={legacy}
+              hideLegacySection={true}
+            />
+          </>
         )}
 
-        {activeTab === "new" && (
-          <NewVehiclesView
-            category={newCategory}
-            onChangeCategory={setNewCategory}
-            selectedCity={selectedCity}
-            searchQuery={searchQuery}
-            initialBrandFilter={newBrandFilter}
-            initialMaxLakhs={newMaxLakhs}
-            onClearExternalFilters={() => {
-              setNewBrandFilter(null);
-              setNewMaxLakhs(null);
-            }}
-            onOpenVehicle={(v) => setSelectedNewVehicle(v)}
-            onOpenCompare={(leftId, rightId) =>
-              setCompareState({ open: true, leftId, rightId })
+        {activeView === 'explore' && (
+          <ExploreView
+            bikes={bikes}
+            cityLabel={
+              activeBranch?.city
+                ? `${activeBranch.city} (Beside ESI Hospital, SR Nagar)`
+                : 'Hyderabad (Beside ESI Hospital, SR Nagar)'
             }
-          />
-        )}
-
-        {activeTab === "used" && (
-          <UsedMarketplaceView
-            category={usedCategory}
-            onChangeCategory={setUsedCategory}
-            listings={listings}
-            selectedCity={selectedCity}
-            searchQuery={searchQuery}
+            filters={filters}
+            onChangeFilters={setFilters}
+            onResetFilters={() => {
+              setFilters(INITIAL_FILTERS);
+              setWishlistOnly(false);
+            }}
+            onOpenFilterDrawer={(tab) => setFilterDrawerState({ open: true, tab: tab || 'brands' })}
             wishlistIds={wishlistIds}
+            wishlistOnly={wishlistOnly}
+            onToggleWishlistOnly={() => setWishlistOnly((v) => !v)}
             onToggleWishlist={toggleWishlist}
-            onSelectVehicle={(v) => setSelectedUsedVehicle(v)}
-            onMakeOffer={(v) => setOfferVehicle(v)}
-            onViewSeller={(v) => setSellerVehicle(v)}
-            onOpenSellModal={() => {
-              setSellPrefill(null);
-              setSellModalOpen(true);
-            }}
-            language={language}
+            compareIds={compareIds}
+            onToggleCompare={toggleCompare}
+            onOpenCompareModal={() => setCompareOpen(true)}
+            onClearCompare={() => setCompareIds([])}
+            onSelectBike={(b) => setSelectedBike(b)}
+            onApplyLoanForBike={(b) =>
+              setFinanceModal({
+                open: true,
+                prefill: { bikeName: b.name, bikePrice: b.price },
+              })
+            }
+            onChangeView={changeView}
           />
         )}
 
-        {activeTab === "utilities" && (
-          <UtilitiesNewsView
-            language={language}
-            onSelectService={(svc) => handleOpenService(svc)}
-            onOpenEmi={() => setEmiState({ open: true })}
-            onOpenRsa={() => setRsaOpen(true)}
-            searchQuery={searchQuery}
+        {activeView === 'sell' && (
+          <SellView
+            onOpenSellModal={(prefill) => setSellModal({ open: true, prefill })}
+            onChangeView={changeView}
+            sitePhones={sitePhones}
+            onShowToast={showToast}
+            onLeadSubmitted={syncAllFromSupabase}
+          />
+        )}
+
+        {activeView === 'loans' && (
+          <LoansView
+            bikes={bikes}
+            onApplyLoan={(prefill) => setFinanceModal({ open: true, prefill })}
+          />
+        )}
+
+        {activeView === 'service' && (
+          <>
+            <ServiceHubSection
+              onOpenServiceModal={(pkg) =>
+                setServiceModal({ open: true, prefillPackage: pkg })
+              }
+            />
+            <LegacyAndBranchesSection
+              branches={branches}
+              activeBranchIdx={activeBranchIdx}
+              onSelectBranch={setActiveBranchIdx}
+              visibility={visibility}
+              sitePhones={sitePhones}
+              onShowToast={showToast}
+              legacy={legacy}
+            />
+          </>
+        )}
+
+        {activeView === 'accessories' && (
+          <AccessoriesSection
+            accessories={accessories}
+            category={accCategory}
+            onCategoryChange={setAccCategory}
+            onOpenAccessoryDetail={(acc) => setSelectedAccessory(acc)}
+            onShareLink={handleShareLink}
+            sitePhones={sitePhones}
+            cartItems={cartItems}
+            onAddPartToCart={handleAddPartToCart}
+            onAddAllToCart={handleAddAllPartsToCart}
+            onOpenCart={() => setCartOpen(true)}
+            onShowToast={showToast}
           />
         )}
       </main>
 
-      {/* Clean Desktop Footer */}
-      <footer className="hidden lg:block bg-white border-t border-slate-200 mt-8">
-        <div className="max-w-7xl mx-auto px-6 py-6 flex items-center justify-between text-xs text-slate-500">
-          <p>© 2026 ADRO Mobility Pvt. Ltd. · India&apos;s Complete Automobile Super-App</p>
-          <div className="flex items-center gap-6">
-            <button
-              type="button"
-              onClick={() => setSellModalOpen(true)}
-              className="hover:text-slate-900"
-            >
-              Sell Vehicle Free
-            </button>
-            <button
-              type="button"
-              onClick={() => setPartnerOpen(true)}
-              className="hover:text-slate-900"
-            >
-              ADRO Partner Portal
-            </button>
-            <button
-              type="button"
-              onClick={() => setRsaOpen(true)}
-              className="hover:text-slate-900"
-            >
-              24x7 RSA
-            </button>
-          </div>
-        </div>
-      </footer>
-
-      <BottomNav
-        activeTab={activeTab}
-        onSelectTab={(tab) => handleNavigateTab(tab)}
-        language={language}
-      />
-
-      {/* Slide-out Drawer */}
-      <SlideDrawer
-        open={drawerOpen}
-        onClose={() => setDrawerOpen(false)}
-        language={language}
-        onLanguageChange={setLanguage}
-        userLoggedIn={userLoggedIn}
-        userInitial={userName[0]?.toUpperCase() || "P"}
+      <Footer
+        primaryBranch={activeBranch}
+        sitePhones={sitePhones}
+        onChangeView={changeView}
         onOpenGarage={() => setGarageOpen(true)}
-        onNavigateTab={handleNavigateTab}
-        onOpenSellModal={() => {
-          setSellPrefill(null);
-          setSellModalOpen(true);
-        }}
-        onOpenCompare={() => setCompareState({ open: true })}
-        onOpenEmi={() => setEmiState({ open: true })}
-        onOpenRsa={() => setRsaOpen(true)}
-        onOpenPartnerLogin={() => setPartnerOpen(true)}
-        onOpenFeedback={(mode) => setFeedbackMode(mode)}
+        onOpenAdmin={() => setAdminOpen(true)}
+        adminLeadCount={adminLeadCount}
       />
 
-      {/* Modals */}
-      <CityModal
-        open={cityModalOpen}
-        onClose={() => setCityModalOpen(false)}
-        selectedCity={selectedCity}
-        onSelectCity={setSelectedCity}
+      {/* Spinny Search & Two-Column Filter Overlays */}
+      <SearchOverlay
+        open={searchOverlayOpen}
+        bikes={bikes}
+        recentSearches={recentSearches}
+        onClearRecent={() => setRecentSearches([])}
+        onClose={() => setSearchOverlayOpen(false)}
+        onApplySearchQuery={handleApplySearchQuery}
+        onApplyBudget={handleApplyBudgetFromSearch}
+        onSelectBike={(b) => setSelectedBike(b)}
       />
 
-      <UtilityServiceModal
-        activeService={activeService}
-        onSelectService={(svc) => setActiveService(svc)}
-        onClose={() => setActiveService(null)}
-        selectedCity={selectedCity}
-        initialRegNo={serviceInitialReg}
-        initialInsCategory={serviceInsCategory}
-        challans={challans}
-        onPayChallans={handlePayChallans}
-        onSaveRcToGarage={(regNo) => {
-          handleAddVehicleToGarage(regNo);
+      <FilterDrawerModal
+        open={filterDrawerState.open}
+        initialTab={filterDrawerState.tab}
+        filters={filters}
+        bikes={bikes}
+        onClose={() => setFilterDrawerState({ open: false })}
+        onApply={(next) => {
+          setFilters(next);
+          changeView('explore');
         }}
-        onRecordRcSearch={handleRecordRcSearch}
-        garageRegNos={garageVehicles.map((g) => g.regNo)}
-        onListWithValuation={(prefill) => {
-          setSellPrefill(prefill);
-          setSellModalOpen(true);
+        onClearAll={() => {
+          setFilters(INITIAL_FILTERS);
+          setWishlistOnly(false);
         }}
       />
 
-      <MyGarageModal
-        open={garageOpen}
-        onClose={() => setGarageOpen(false)}
-        garageVehicles={garageVehicles}
-        activeVehicleId={activeGarageVehicleId}
-        onSelectVehicleId={setActiveGarageVehicleId}
-        onAddVehicleByReg={handleAddVehicleToGarage}
-        onRemoveVehicle={handleRemoveGarageVehicle}
-        onVerifyOwnership={handleVerifyGarageOwnership}
-        onUpdatePolicy={handleUpdateGaragePolicy}
-        onUpdatePucc={handleUpdateGaragePucc}
-        onAddDocument={handleAddGarageDocument}
-        onRemoveDocument={handleRemoveGarageDocument}
-        recentSearches={recentRcSearches}
-        challans={challans}
-        onOpenChallanForReg={(regNo) => handleOpenService("challan", regNo)}
-        onOpenInsuranceHub={(cat, regNo) => handleOpenService("insurance", regNo, cat)}
-        userLoggedIn={userLoggedIn}
-        userName={userName}
-        onLogin={(name) => {
-          setUserName(name);
-          setUserLoggedIn(true);
-        }}
-        onLogout={() => setUserLoggedIn(false)}
-      />
-
-      <UsedVehicleDetailModal
-        vehicle={selectedUsedVehicle}
-        onClose={() => setSelectedUsedVehicle(null)}
+      {/* Interactive Modals */}
+      <BikeDetailModal
+        bike={selectedBike}
+        allBikes={bikes}
         wishlistIds={wishlistIds}
+        compareIds={compareIds}
         onToggleWishlist={toggleWishlist}
-        onMakeOffer={(v) => setOfferVehicle(v)}
-        onViewSeller={(v) => setSellerVehicle(v)}
-        similarVehicles={similarUsed}
-        onSelectSimilar={(v) => setSelectedUsedVehicle(v)}
-      />
-
-      <NewVehicleDetailModal
-        vehicle={selectedNewVehicle}
-        onClose={() => setSelectedNewVehicle(null)}
-        selectedCity={selectedCity}
-        onOpenEmi={(price) => setEmiState({ open: true, price })}
-        onOpenCompare={(leftId) => setCompareState({ open: true, leftId })}
-      />
-
-      <SellVehicleModal
-        open={sellModalOpen}
-        onClose={() => setSellModalOpen(false)}
-        defaultCity={selectedCity}
-        prefill={sellPrefill}
-        onPublishListing={handlePublishListing}
-      />
-
-      <MakeOfferModal
-        vehicle={offerVehicle}
-        onClose={() => setOfferVehicle(null)}
-        onSubmitOffer={(off) => setOffers((prev) => [off, ...prev])}
-      />
-
-      <SellerDetailsModal
-        vehicle={sellerVehicle}
-        onClose={() => setSellerVehicle(null)}
+        onToggleCompare={toggleCompare}
+        onOpenCompareModal={() => setCompareOpen(true)}
+        onSelectBike={(b) => setSelectedBike(b)}
+        onReserveBike={handleReserveBike}
+        onClose={() => setSelectedBike(null)}
+        onBookTestRide={(bikeName) => {
+          setSelectedBike(null);
+          setTestRideModal({ open: true, bikeName });
+        }}
+        onApplyFinance={(prefill) => {
+          setSelectedBike(null);
+          setFinanceModal({ open: true, prefill });
+        }}
+        onOpenLightbox={(images, startIndex, title) =>
+          setLightbox({ open: true, images, startIndex, title })
+        }
+        onShareLink={handleShareLink}
+        sitePhones={sitePhones}
       />
 
       <CompareModal
-        open={compareState.open}
-        onClose={() => setCompareState({ open: false })}
-        initialLeftId={compareState.leftId}
-        initialRightId={compareState.rightId}
+        open={compareOpen}
+        bikes={compareBikes}
+        allBikes={bikes}
+        onClose={() => setCompareOpen(false)}
+        onAddBike={(id) => toggleCompare(id)}
+        onRemoveBike={(id) => toggleCompare(id)}
+        onClearAll={() => setCompareIds([])}
+        onBookTestRide={(bikeName) => setTestRideModal({ open: true, bikeName })}
+        onApplyLoan={(b) =>
+          setFinanceModal({
+            open: true,
+            prefill: { bikeName: b.name, bikePrice: b.price },
+          })
+        }
       />
 
-      <EmiCalculatorModal
-        open={emiState.open}
-        onClose={() => setEmiState({ open: false })}
-        initialPrice={emiState.price}
-      />
-
-      <RsaModal
-        open={rsaOpen}
-        onClose={() => setRsaOpen(false)}
-        selectedCity={selectedCity}
-      />
-
-      <WishlistModal
-        open={wishlistOpen}
-        onClose={() => setWishlistOpen(false)}
-        wishlistItems={wishlistItems}
-        onToggleWishlist={toggleWishlist}
-        onSelectVehicle={(v) => setSelectedUsedVehicle(v)}
-      />
-
-      <PartnerAdminModal
-        open={partnerOpen}
-        onClose={() => setPartnerOpen(false)}
-        listings={listings}
-        onToggleAssured={handleToggleAssured}
-        onOpenSellModal={() => {
-          setSellPrefill(null);
-          setSellModalOpen(true);
+      <AccessoryDetailModal
+        accessory={selectedAccessory}
+        onClose={() => setSelectedAccessory(null)}
+        onOpenLightbox={(images, startIndex, title) =>
+          setLightbox({ open: true, images, startIndex, title })
+        }
+        onShareLink={handleShareLink}
+        onAddToCart={(acc) => {
+          handleAddPartToCart(mapAccessoryToStorePart(acc));
+          setCartOpen(true);
         }}
+        sitePhones={sitePhones}
       />
 
-      <OffersModal
-        open={offersOpen}
-        onClose={() => setOffersOpen(false)}
-        selectedCity={selectedCity}
+      <CartDrawerModal
+        open={cartOpen}
+        items={cartItems}
+        onClose={() => setCartOpen(false)}
+        onUpdateQty={handleUpdateCartQty}
+        onRemoveItem={handleRemoveCartItem}
+        onClearCart={handleClearCart}
+        onShowToast={showToast}
+        sitePhones={sitePhones}
       />
 
-      <FeedbackModal
-        mode={feedbackMode}
-        onClose={() => setFeedbackMode(null)}
+      <LightboxModal
+        open={lightbox.open}
+        images={lightbox.images}
+        startIndex={lightbox.startIndex}
+        title={lightbox.title}
+        onClose={() => setLightbox((prev) => ({ ...prev, open: false }))}
       />
+
+      <FinanceModal
+        open={financeModal.open}
+        prefill={financeModal.prefill}
+        onClose={() => setFinanceModal({ open: false })}
+        onShowToast={showToast}
+        sitePhones={sitePhones}
+      />
+
+      <SellModal
+        open={sellModal.open}
+        prefill={sellModal.prefill}
+        onClose={() => setSellModal({ open: false })}
+        onShowToast={showToast}
+        sitePhones={sitePhones}
+      />
+
+      <ServiceModal
+        open={serviceModal.open}
+        branches={branches}
+        prefillBike={serviceModal.prefillBike}
+        prefillPackage={serviceModal.prefillPackage}
+        onClose={() => setServiceModal({ open: false })}
+        onShowToast={showToast}
+        sitePhones={sitePhones}
+      />
+
+      <TestRideModal
+        open={testRideModal.open}
+        bikeName={testRideModal.bikeName}
+        branches={branches}
+        onClose={() => setTestRideModal({ open: false, bikeName: '' })}
+        onShowToast={showToast}
+        sitePhones={sitePhones}
+      />
+
+      <GarageModal
+        open={garageOpen}
+        onClose={() => setGarageOpen(false)}
+        onShowToast={showToast}
+        onBookServiceForBike={(bikeName) =>
+          setServiceModal({ open: true, prefillBike: bikeName })
+        }
+        onBrowseCollection={() => changeView('explore')}
+        onBrowseAccessories={() => changeView('accessories')}
+        sitePhones={sitePhones}
+      />
+
+      <AdminModal
+        open={adminOpen}
+        bikes={bikes}
+        branches={branches}
+        legacy={legacy}
+        onLegacyUpdated={(next) => setLegacy(next)}
+        onClose={() => setAdminOpen(false)}
+        onRefreshData={syncAllFromSupabase}
+        onShowToast={showToast}
+      />
+
+      {/* Toast Notification */}
+      {toastMsg && (
+        <div className="fixed bottom-20 lg:bottom-6 right-4 sm:right-6 z-[70] bg-[#0F172A] text-white px-4 py-3 rounded-xl shadow-xl border border-slate-700 flex items-center gap-2.5 text-xs sm:text-sm font-semibold max-w-sm">
+          <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+          <span>{toastMsg}</span>
+        </div>
+      )}
     </div>
   );
 }
